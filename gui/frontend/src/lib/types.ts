@@ -1,0 +1,68 @@
+// Espelha pkg/model (Go) e pkg/apps.
+
+export interface BlockSummary {
+  name: string;
+  siteCount: number;
+  appCount: number;
+  active: boolean;
+  locked: boolean;
+  lockChars: number;
+  expiresAt?: string;
+  createdAt: string;
+}
+
+export interface Block extends BlockSummary {
+  sites: string[];
+  apps: string[];
+}
+
+export interface Status {
+  blocks: BlockSummary[];
+  now: string;
+}
+
+export interface StatusEvent {
+  connected: boolean;
+  status?: Status;
+  error?: string;
+}
+
+export interface StartRequest {
+  lock: boolean;
+  lockChars: number;
+  durationSec: number;
+}
+
+export interface Challenge {
+  id: string;
+  text: string;
+  length: number;
+  expiresAt: string;
+}
+
+export interface UnlockResult {
+  ok: boolean;
+  position?: number;
+  expected?: string;
+  got?: string;
+  typedLen: number;
+  requiredLen: number;
+}
+
+export interface Schedule {
+  id: number;
+  block: string;
+  days: number;
+  startMin: number;
+  endMin: number;
+  locked: boolean;
+  lockChars: number;
+}
+
+export interface App {
+  process: string;
+  label: string;
+  icon?: string;
+  source: "running" | "installed";
+  detail?: string;
+}

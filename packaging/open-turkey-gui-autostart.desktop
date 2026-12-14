@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Open Turkey (tray)
+Comment=Show Open Turkey in the system tray
+Exec=/usr/local/bin/open-turkey-gui --tray
+Icon=io.github.openturkey.OpenTurkey
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-after=panel

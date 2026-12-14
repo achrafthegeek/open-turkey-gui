@@ -1,179 +1,113 @@
-// Package daemon implementa o loop principal do servi\u00e7o em segundo plano do Open Turkey.
+// Package daemon implementa o serviço em segundo plano do Open Turkey.
 //
-// O daemon roda como um servi\u00e7o systemd e tem uma responsabilidade simples mas crucial:
-// garantir que todas as camadas de bloqueio estejam sempre aplicadas corretamente.
+// O daemon roda como serviço systemd (root) e tem duas responsabilidades:
 //
-// A cada 5 segundos, ele verifica se algu\u00e9m (ou algum programa) removeu ou alterou
-// as regras de bloqueio \u2014 por exemplo, editando o /etc/hosts manualmente ou limpando
-// as regras do iptables. Se detectar qualquer altera\u00e7\u00e3o, ele reaplica tudo.
+//  1. Fiscalização: a cada 5 segundos processa timers e agendamentos e garante
+//     que todas as camadas de bloqueio estejam aplicadas — se alguém editar o
+//     /etc/hosts ou limpar o iptables, ele reaplica. Também mata processos de
+//     apps bloqueados a cada ciclo.
+//  2. API: atende a GUI via HTTP/JSON num socket Unix (ver internal/api).
 //
-// Al\u00e9m disso, o daemon tamb\u00e9m mata processos de aplicativos bloqueados a cada ciclo,
-// impedindo que o usu\u00e1rio simplesmente abra o app enquanto o bloqueio est\u00e1 ativo.
-//
-// O daemon trata sinais SIGTERM e SIGINT para encerrar de forma limpa (graceful shutdown),
-// sem deixar recursos pendurados.
+// SIGTERM/SIGINT encerram de forma limpa (graceful shutdown).
 package daemon
 
 import (
+	"context"
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
-	"github.com/brunodcdo/open-turkey/internal/blocker"
+	"github.com/brunodcdo/open-turkey/internal/api"
+	"github.com/brunodcdo/open-turkey/internal/core"
 	"github.com/brunodcdo/open-turkey/internal/db"
+	"github.com/brunodcdo/open-turkey/pkg/client"
 )
 
-// Run \u00e9 a fun\u00e7\u00e3o principal do daemon. Ela inicia o loop de fiscaliza\u00e7\u00e3o
-// que roda indefinidamente at\u00e9 receber um sinal de encerramento.
-//
-// Fluxo geral:
-//  1. Abre o banco de dados no caminho padr\u00e3o
-//  2. Configura o tratamento de sinais (SIGTERM e SIGINT)
-//  3. Cria um ticker que dispara a cada 5 segundos
-//  4. Executa um ciclo de fiscaliza\u00e7\u00e3o imediatamente ao iniciar
-//  5. Entra no loop principal, onde alterna entre ticks e sinais
-func Run() error {
-	// Abrimos o banco de dados onde ficam armazenados os bloqueios ativos.
-	// O caminho padr\u00e3o \u00e9 definido pelo pacote db (geralmente em /var/lib/open-turkey/).
-	database, err := db.OpenDB(db.DefaultDBPath)
+// Interval é o intervalo entre ciclos de fiscalização.
+const Interval = 5 * time.Second
+
+// Options configura o daemon. Os valores zero correspondem à execução normal
+// (via systemd, como root).
+type Options struct {
+	// DBPath sobrescreve o caminho do banco (padrão: db.DefaultDBPath).
+	DBPath string
+	// DryRun não toca no sistema (hosts, iptables, navegadores, processos):
+	// só registra no log o que seria aplicado. Útil para desenvolver a GUI.
+	DryRun bool
+}
+
+// Run inicia o daemon e bloqueia até receber SIGTERM/SIGINT.
+func Run(opts Options) error {
+	dbPath := opts.DBPath
+	if dbPath == "" {
+		dbPath = db.DefaultDBPath
+	}
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
+		return err
+	}
+	database, err := db.OpenDB(dbPath)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	// Configuramos um canal para receber sinais do sistema operacional.
-	// SIGTERM \u00e9 enviado pelo systemd ao parar o servi\u00e7o.
-	// SIGINT \u00e9 enviado quando o usu\u00e1rio pressiona Ctrl+C (ex: em testes manuais).
+	var enf core.Enforcer = core.SystemEnforcer{}
+	if opts.DryRun {
+		log.Println("daemon: modo --dry-run: nenhuma camada de bloqueio será alterada")
+		enf = &core.LogEnforcer{}
+	}
+	svc := core.New(database, enf)
+
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGTERM, syscall.SIGINT)
 
-	// O ticker dispara a cada 5 segundos. Esse \u00e9 o "cora\u00e7\u00e3o" do daemon:
-	// ele garante que a fiscaliza\u00e7\u00e3o acontece periodicamente, sem pausas longas
-	// que permitiriam ao usu\u00e1rio burlar o bloqueio.
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-
-	log.Println("daemon: iniciando loop de fiscaliza\u00e7\u00e3o do Open Turkey")
-
-	// Executamos um ciclo imediatamente ao iniciar, sem esperar os primeiros
-	// 5 segundos. Isso garante que, ao ligar o daemon, as regras j\u00e1 s\u00e3o
-	// aplicadas na hora.
-	if err := enforce(database); err != nil {
-		// N\u00e3o interrompemos o daemon por causa de um erro no ciclo.
-		// Apenas logamos e seguimos em frente \u2014 resili\u00eancia \u00e9 prioridade.
-		log.Printf("daemon: erro no ciclo inicial de fiscaliza\u00e7\u00e3o: %v", err)
+	// A API é um extra: se o socket não puder ser criado, a fiscalização
+	// continua mesmo assim (só a GUI fica indisponível).
+	srv := api.New(svc)
+	socket := client.SocketPath()
+	if ln, err := api.Listen(socket); err != nil {
+		log.Printf("daemon: API indisponível: %v", err)
+	} else {
+		log.Printf("daemon: API escutando em %s", socket)
+		go func() {
+			if err := srv.Serve(ln); err != nil {
+				log.Printf("daemon: erro na API: %v", err)
+			}
+		}()
+		defer os.Remove(socket)
 	}
 
-	// Loop principal do daemon.
-	// Usamos select para esperar por dois tipos de evento:
-	//   - tick do ticker (hora de fiscalizar de novo)
-	//   - sinal do SO (hora de encerrar)
+	ticker := time.NewTicker(Interval)
+	defer ticker.Stop()
+
+	log.Println("daemon: iniciando loop de fiscalização do Open Turkey")
+	enforce(svc)
+
 	for {
 		select {
 		case <-ticker.C:
-			// A cada 5 segundos, executamos um ciclo completo de fiscaliza\u00e7\u00e3o.
-			// Se algo falhar, logamos o erro mas continuamos rodando.
-			if err := enforce(database); err != nil {
-				log.Printf("daemon: erro no ciclo de fiscaliza\u00e7\u00e3o: %v", err)
-			}
-
+			enforce(svc)
 		case sig := <-sigChan:
-			// Recebemos um sinal de encerramento. Logamos e sa\u00edmos de forma limpa.
 			log.Printf("daemon: sinal recebido (%v), encerrando graciosamente...", sig)
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			srv.Shutdown(ctx)
+			cancel()
 			return nil
 		}
 	}
 }
 
-// enforce executa um \u00fanico ciclo de fiscaliza\u00e7\u00e3o.
-//
-// Essa fun\u00e7\u00e3o \u00e9 o n\u00facleo do daemon. Ela verifica se cada camada de bloqueio
-// est\u00e1 corretamente aplicada e, caso n\u00e3o esteja, reaplica.
-//
-// As camadas verificadas s\u00e3o:
-//   - /etc/hosts: bloqueia dom\u00ednios resolvendo para 127.0.0.1
-//   - Firewall (iptables): bloqueia conex\u00f5es de rede para os dom\u00ednios
-//   - Pol\u00edticas de navegador: impede acesso via Chrome/Firefox policies
-//   - Processos: mata aplicativos bloqueados que estejam rodando
-//
-// Importante: se uma camada falhar, as outras ainda s\u00e3o verificadas.
-// Isso garante m\u00e1xima resili\u00eancia \u2014 um erro no iptables n\u00e3o deve
-// impedir o bloqueio via /etc/hosts, por exemplo.
-func enforce(database *db.DB) error {
-	// Buscamos todos os bloqueios ativos no banco de dados.
-	// Um bloqueio est\u00e1 ativo se o hor\u00e1rio atual est\u00e1 dentro do per\u00edodo configurado.
-	activeBlocks, err := database.GetActiveBlocks()
+// enforce executa um ciclo. Erros são logados, nunca interrompem o daemon —
+// resiliência é prioridade.
+func enforce(svc *core.Service) {
+	events, err := svc.Enforce()
+	for _, e := range events {
+		log.Printf("daemon: %s", e)
+	}
 	if err != nil {
-		return err
+		log.Printf("daemon: erro no ciclo de fiscalização: %v", err)
 	}
-
-	// Se n\u00e3o houver bloqueios ativos, garantimos que todas as camadas
-	// est\u00e3o removidas (estado limpo). Isso evita que regras orf\u00e3s
-	// fiquem penduradas ap\u00f3s o t\u00e9rmino de um bloqueio.
-	if len(activeBlocks) == 0 {
-		// Removemos cada camada individualmente para garantir estado limpo.
-		blocker.RemoveHosts()
-		blocker.RemoveFirewall()
-		blocker.RemoveBrowserPolicies()
-		return nil
-	}
-
-	// Coletamos todos os dom\u00ednios e aplicativos de todos os bloqueios ativos.
-	// V\u00e1rios bloqueios podem estar ativos ao mesmo tempo (ex: "redes sociais"
-	// e "jogos"), ent\u00e3o precisamos unificar as listas.
-	var domains []string
-	var apps []string
-
-	for _, block := range activeBlocks {
-		domains = append(domains, block.Sites...)
-		apps = append(apps, block.Apps...)
-	}
-
-	// --- Camada 1: /etc/hosts ---
-	// Verificamos se os dom\u00ednios j\u00e1 est\u00e3o mapeados para 127.0.0.1 no /etc/hosts.
-	// Se algu\u00e9m editou o arquivo manualmente para remover as entradas, reaplicamos.
-	if !blocker.IsHostsApplied(domains) {
-		log.Println("daemon: /etc/hosts desatualizado, reaplicando bloqueios")
-		if err := blocker.ApplyHosts(domains); err != nil {
-			// Logamos o erro mas continuamos para as pr\u00f3ximas camadas.
-			log.Printf("daemon: erro ao aplicar /etc/hosts: %v", err)
-		}
-	}
-
-	// --- Camada 2: Firewall (iptables) ---
-	// Verificamos se as regras de firewall est\u00e3o presentes.
-	// Se algu\u00e9m executou "iptables -F" para limpar as regras, reaplicamos.
-	if !blocker.IsFirewallApplied() {
-		log.Println("daemon: regras de firewall ausentes, reaplicando")
-		if err := blocker.ApplyFirewall(domains); err != nil {
-			log.Printf("daemon: erro ao aplicar firewall: %v", err)
-		}
-	}
-
-	// --- Camada 3: Pol\u00edticas de navegador ---
-	// Verificamos se as pol\u00edticas do Chrome/Firefox est\u00e3o configuradas.
-	// Essas pol\u00edticas impedem o acesso mesmo se o usu\u00e1rio usar DNS alternativo.
-	if !blocker.IsBrowserPoliciesApplied(domains) {
-		log.Println("daemon: pol\u00edticas de navegador desatualizadas, reaplicando")
-		if err := blocker.ApplyBrowserPolicies(domains); err != nil {
-			log.Printf("daemon: erro ao aplicar pol\u00edticas de navegador: %v", err)
-		}
-	}
-
-	// --- Camada 4: Matar processos bloqueados ---
-	// Procuramos por processos de aplicativos bloqueados e os encerramos.
-	// Isso impede o uso de apps como jogos ou redes sociais no desktop.
-	if len(apps) > 0 {
-		killed, err := blocker.KillBlocked(apps)
-		if err != nil {
-			log.Printf("daemon: erro ao matar processos bloqueados: %v", err)
-		}
-		if killed > 0 {
-			log.Printf("daemon: %d processos bloqueados encerrados", killed)
-		}
-	}
-
-	return nil
 }

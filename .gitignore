@@ -1,3 +1,6 @@
 *.tar.gz
 open-turkey
 fix-domains
+/open-turkey-gui
+gui/frontend/node_modules/
+gui/frontend/dist/

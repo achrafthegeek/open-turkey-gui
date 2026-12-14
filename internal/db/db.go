@@ -7,8 +7,10 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	// Importamos o driver SQLite puro em Go. O underscore (_) na frente significa
 	// que não vamos chamar funções desse pacote diretamente — ele se registra
@@ -20,6 +22,40 @@ import (
 // Usamos /var/lib/ porque é o diretório padrão no Linux para dados persistentes
 // de aplicações (seguindo o Filesystem Hierarchy Standard — FHS).
 const DefaultDBPath = "/var/lib/open-turkey/open-turkey.db"
+
+// timeFormat é o formato usado para gravar datas (sempre em UTC) nas colunas
+// TEXT que adicionamos (expires_at). Esse formato ordena lexicograficamente,
+// então comparações "<=" em SQL funcionam corretamente.
+const timeFormat = "2006-01-02 15:04:05"
+
+// --------------------------------------------------------------------------
+// Erros classificados
+// --------------------------------------------------------------------------
+
+// ErrNotFound e ErrConflict permitem que as camadas de cima (core, API)
+// classifiquem erros com errors.Is sem depender do texto da mensagem.
+var (
+	ErrNotFound = errors.New("não encontrado")
+	ErrConflict = errors.New("conflito")
+)
+
+// kindError mantém a mensagem original (em português, exibida pelo CLI)
+// e expõe a categoria via Unwrap().
+type kindError struct {
+	kind error
+	msg  string
+}
+
+func (e *kindError) Error() string { return e.msg }
+func (e *kindError) Unwrap() error { return e.kind }
+
+func notFoundf(format string, args ...any) error {
+	return &kindError{kind: ErrNotFound, msg: fmt.Sprintf(format, args...)}
+}
+
+func conflictf(format string, args ...any) error {
+	return &kindError{kind: ErrConflict, msg: fmt.Sprintf(format, args...)}
+}
 
 // --------------------------------------------------------------------------
 // Tipos (structs) — representam os dados que transitam entre o banco e o app
@@ -40,6 +76,10 @@ type Block struct {
 	SiteCount int
 	AppCount  int
 	CreatedAt string
+	Active    bool
+	Locked    bool
+	LockChars int
+	ExpiresAt *time.Time
 }
 
 // BlockDetail traz todas as informações de um bloco específico,
@@ -52,6 +92,7 @@ type BlockDetail struct {
 	Active    bool
 	Locked    bool
 	LockChars int
+	ExpiresAt *time.Time // nil = sem prazo (até desativar manualmente)
 	CreatedAt string
 }
 
@@ -63,6 +104,20 @@ type ActiveBlockDetail struct {
 	Apps      []string
 	Locked    bool
 	LockChars int
+	ExpiresAt *time.Time
+}
+
+// Schedule é uma janela recorrente de ativação automática de um bloco.
+// Ver model.Schedule para a semântica de Days/StartMin/EndMin.
+type Schedule struct {
+	ID        int64
+	BlockName string
+	Days      int
+	StartMin  int
+	EndMin    int
+	Locked    bool
+	LockChars int
+	LastFired string // chave da última janela disparada (evita reativar após unlock)
 }
 
 // --------------------------------------------------------------------------
@@ -166,7 +221,13 @@ func OpenDB(dbPath string) (*DB, error) {
 		return nil, fmt.Errorf("erro ao criar tabelas do banco: %w", err)
 	}
 
-	return &DB{conn: conn}, nil
+	d := &DB{conn: conn}
+	if err := d.migrate(); err != nil {
+		conn.Close()
+		return nil, err
+	}
+
+	return d, nil
 }
 
 // Close fecha a conexão com o banco de dados.
@@ -189,7 +250,7 @@ func (d *DB) CreateBlock(name string) error {
 	if err != nil {
 		// Se o erro for de UNIQUE constraint, damos uma mensagem mais clara.
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return fmt.Errorf("já existe um bloco com o nome '%s'", name)
+			return conflictf("já existe um bloco com o nome '%s'", name)
 		}
 		return fmt.Errorf("erro ao criar bloco '%s': %w", name, err)
 	}
@@ -302,7 +363,7 @@ func (d *DB) RemoveSites(blockName string, domains []string) error {
 			return fmt.Errorf("erro ao verificar remoção do domínio '%s': %w", domain, err)
 		}
 		if rowsAffected == 0 {
-			return fmt.Errorf("domínio '%s' não encontrado no bloco '%s'", domain, blockName)
+			return notFoundf("domínio '%s' não encontrado no bloco '%s'", domain, blockName)
 		}
 	}
 
@@ -344,7 +405,7 @@ func (d *DB) RemoveApps(blockName string, processNames []string) error {
 			return fmt.Errorf("erro ao verificar remoção do processo '%s': %w", name, err)
 		}
 		if rowsAffected == 0 {
-			return fmt.Errorf("processo '%s' não encontrado no bloco '%s'", name, blockName)
+			return notFoundf("processo '%s' não encontrado no bloco '%s'", name, blockName)
 		}
 	}
 
@@ -367,10 +428,15 @@ func (d *DB) ListBlocks() ([]Block, error) {
 			b.name,
 			COUNT(DISTINCT s.id) AS site_count,
 			COUNT(DISTINCT a.id) AS app_count,
-			b.created_at
+			b.created_at,
+			CASE WHEN ab.id IS NOT NULL THEN 1 ELSE 0 END AS active,
+			COALESCE(ab.locked, 0) AS locked,
+			COALESCE(ab.lock_chars, 0) AS lock_chars,
+			ab.expires_at
 		FROM blocks b
 		LEFT JOIN sites s ON s.block_id = b.id
 		LEFT JOIN apps  a ON a.block_id = b.id
+		LEFT JOIN active_blocks ab ON ab.block_id = b.id
 		GROUP BY b.id
 		ORDER BY b.name
 	`
@@ -386,7 +452,8 @@ func (d *DB) ListBlocks() ([]Block, error) {
 	var blocks []Block
 	for rows.Next() {
 		var b Block
-		if err := rows.Scan(&b.ID, &b.Name, &b.SiteCount, &b.AppCount, &b.CreatedAt); err != nil {
+		if err := rows.Scan(&b.ID, &b.Name, &b.SiteCount, &b.AppCount, &b.CreatedAt,
+			&b.Active, &b.Locked, &b.LockChars, scanTime(&b.ExpiresAt)); err != nil {
 			return nil, fmt.Errorf("erro ao ler dados do bloco: %w", err)
 		}
 		blocks = append(blocks, b)
@@ -413,7 +480,8 @@ func (d *DB) GetBlock(name string) (*BlockDetail, error) {
 			b.created_at,
 			CASE WHEN ab.id IS NOT NULL THEN 1 ELSE 0 END AS active,
 			COALESCE(ab.locked, 0) AS locked,
-			COALESCE(ab.lock_chars, 0) AS lock_chars
+			COALESCE(ab.lock_chars, 0) AS lock_chars,
+			ab.expires_at
 		FROM blocks b
 		LEFT JOIN active_blocks ab ON ab.block_id = b.id
 		WHERE b.name = ?
@@ -424,9 +492,10 @@ func (d *DB) GetBlock(name string) (*BlockDetail, error) {
 		&detail.Active,
 		&detail.Locked,
 		&detail.LockChars,
+		scanTime(&detail.ExpiresAt),
 	)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("bloco '%s' não encontrado", name)
+		return nil, notFoundf("bloco '%s' não encontrado", name)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("erro ao buscar bloco '%s': %w", name, err)
@@ -458,7 +527,7 @@ func (d *DB) RemoveBlock(name string) error {
 		return err
 	}
 	if active {
-		return fmt.Errorf("não é possível remover o bloco '%s' porque ele está ativo. Desative-o primeiro", name)
+		return conflictf("não é possível remover o bloco '%s' porque ele está ativo. Desative-o primeiro", name)
 	}
 
 	result, err := d.conn.Exec("DELETE FROM blocks WHERE name = ?", name)
@@ -473,7 +542,7 @@ func (d *DB) RemoveBlock(name string) error {
 		return fmt.Errorf("erro ao verificar remoção do bloco '%s': %w", name, err)
 	}
 	if rowsAffected == 0 {
-		return fmt.Errorf("bloco '%s' não encontrado", name)
+		return notFoundf("bloco '%s' não encontrado", name)
 	}
 
 	return nil
@@ -490,20 +559,22 @@ func (d *DB) RemoveBlock(name string) error {
 //   - locked: se true, o bloco não pode ser desativado facilmente.
 //   - lockChars: quantos caracteres aleatórios o usuário precisa digitar
 //     para desbloquear. Quanto mais caracteres, mais "atrito" para desativar.
-func (d *DB) ActivateBlock(name string, locked bool, lockChars int) error {
+//   - expiresAt: quando o bloco deve ser desativado automaticamente pelo
+//     daemon. nil = sem prazo.
+func (d *DB) ActivateBlock(name string, locked bool, lockChars int, expiresAt *time.Time) error {
 	blockID, err := d.getBlockID(name)
 	if err != nil {
 		return err
 	}
 
 	_, err = d.conn.Exec(
-		"INSERT INTO active_blocks (block_id, locked, lock_chars) VALUES (?, ?, ?)",
-		blockID, locked, lockChars,
+		"INSERT INTO active_blocks (block_id, locked, lock_chars, expires_at) VALUES (?, ?, ?, ?)",
+		blockID, locked, lockChars, formatTime(expiresAt),
 	)
 	if err != nil {
 		// Se o bloco já está ativo, block_id UNIQUE vai causar erro.
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return fmt.Errorf("bloco '%s' já está ativo", name)
+			return conflictf("bloco '%s' já está ativo", name)
 		}
 		return fmt.Errorf("erro ao ativar bloco '%s': %w", name, err)
 	}
@@ -529,7 +600,7 @@ func (d *DB) DeactivateBlock(name string) error {
 		return fmt.Errorf("erro ao verificar desativação do bloco '%s': %w", name, err)
 	}
 	if rowsAffected == 0 {
-		return fmt.Errorf("bloco '%s' não está ativo", name)
+		return conflictf("bloco '%s' não está ativo", name)
 	}
 
 	return nil
@@ -576,7 +647,7 @@ func (d *DB) IsBlockLocked(name string) (bool, error) {
 // O daemon usa isso para saber o que bloquear.
 func (d *DB) GetActiveBlocks() ([]ActiveBlockDetail, error) {
 	rows, err := d.conn.Query(`
-		SELECT b.id, b.name, ab.locked, ab.lock_chars
+		SELECT b.id, b.name, ab.locked, ab.lock_chars, ab.expires_at
 		FROM active_blocks ab
 		JOIN blocks b ON b.id = ab.block_id
 	`)
@@ -590,7 +661,7 @@ func (d *DB) GetActiveBlocks() ([]ActiveBlockDetail, error) {
 		var blockID int
 		var abd ActiveBlockDetail
 
-		if err := rows.Scan(&blockID, &abd.BlockName, &abd.Locked, &abd.LockChars); err != nil {
+		if err := rows.Scan(&blockID, &abd.BlockName, &abd.Locked, &abd.LockChars, scanTime(&abd.ExpiresAt)); err != nil {
 			return nil, fmt.Errorf("erro ao ler bloco ativo: %w", err)
 		}
 
@@ -677,6 +748,133 @@ func (d *DB) GetAllBlockedApps() ([]string, error) {
 	return apps, nil
 }
 
+// DeactivateExpired desativa todos os blocos cujo prazo (expires_at) já passou.
+// Retorna os nomes dos blocos desativados. Chamado pelo daemon a cada ciclo.
+func (d *DB) DeactivateExpired(now time.Time) ([]string, error) {
+	cutoff := now.UTC().Format(timeFormat)
+
+	rows, err := d.conn.Query(`
+		SELECT b.name FROM active_blocks ab
+		JOIN blocks b ON b.id = ab.block_id
+		WHERE ab.expires_at IS NOT NULL AND ab.expires_at <= ?
+	`, cutoff)
+	if err != nil {
+		return nil, fmt.Errorf("erro ao buscar blocos expirados: %w", err)
+	}
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("erro ao ler bloco expirado: %w", err)
+		}
+		names = append(names, n)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("erro ao iterar blocos expirados: %w", err)
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+
+	if _, err := d.conn.Exec(
+		"DELETE FROM active_blocks WHERE expires_at IS NOT NULL AND expires_at <= ?", cutoff,
+	); err != nil {
+		return nil, fmt.Errorf("erro ao desativar blocos expirados: %w", err)
+	}
+	return names, nil
+}
+
+// ExtendExpiry adia o prazo de um bloco ativo para "until", se o prazo atual
+// for anterior. Blocos sem prazo (expires_at NULL) não são alterados — eles
+// já ficam ativos indefinidamente. Retorna true se algo mudou.
+func (d *DB) ExtendExpiry(name string, until time.Time) (bool, error) {
+	blockID, err := d.getBlockID(name)
+	if err != nil {
+		return false, err
+	}
+	t := until.UTC().Format(timeFormat)
+	res, err := d.conn.Exec(`
+		UPDATE active_blocks SET expires_at = ?
+		WHERE block_id = ? AND expires_at IS NOT NULL AND expires_at < ?
+	`, t, blockID, t)
+	if err != nil {
+		return false, fmt.Errorf("erro ao estender prazo do bloco '%s': %w", name, err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// --------------------------------------------------------------------------
+// Agendamentos (schedules)
+// --------------------------------------------------------------------------
+
+// CreateSchedule cria um agendamento para o bloco informado e retorna o ID.
+func (d *DB) CreateSchedule(s Schedule) (int64, error) {
+	blockID, err := d.getBlockID(s.BlockName)
+	if err != nil {
+		return 0, err
+	}
+	res, err := d.conn.Exec(`
+		INSERT INTO schedules (block_id, days, start_min, end_min, locked, lock_chars)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`, blockID, s.Days, s.StartMin, s.EndMin, s.Locked, s.LockChars)
+	if err != nil {
+		return 0, fmt.Errorf("erro ao criar agendamento: %w", err)
+	}
+	return res.LastInsertId()
+}
+
+// ListSchedules retorna todos os agendamentos, ordenados por bloco e horário.
+func (d *DB) ListSchedules() ([]Schedule, error) {
+	rows, err := d.conn.Query(`
+		SELECT s.id, b.name, s.days, s.start_min, s.end_min, s.locked, s.lock_chars,
+		       COALESCE(s.last_fired, '')
+		FROM schedules s
+		JOIN blocks b ON b.id = s.block_id
+		ORDER BY b.name, s.start_min, s.id
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("erro ao listar agendamentos: %w", err)
+	}
+	defer rows.Close()
+
+	var out []Schedule
+	for rows.Next() {
+		var s Schedule
+		if err := rows.Scan(&s.ID, &s.BlockName, &s.Days, &s.StartMin, &s.EndMin,
+			&s.Locked, &s.LockChars, &s.LastFired); err != nil {
+			return nil, fmt.Errorf("erro ao ler agendamento: %w", err)
+		}
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("erro ao iterar agendamentos: %w", err)
+	}
+	return out, nil
+}
+
+// DeleteSchedule remove um agendamento pelo ID.
+func (d *DB) DeleteSchedule(id int64) error {
+	res, err := d.conn.Exec("DELETE FROM schedules WHERE id = ?", id)
+	if err != nil {
+		return fmt.Errorf("erro ao remover agendamento %d: %w", id, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return notFoundf("agendamento %d não encontrado", id)
+	}
+	return nil
+}
+
+// SetScheduleLastFired registra qual janela do agendamento já foi disparada.
+func (d *DB) SetScheduleLastFired(id int64, key string) error {
+	if _, err := d.conn.Exec("UPDATE schedules SET last_fired = ? WHERE id = ?", key, id); err != nil {
+		return fmt.Errorf("erro ao atualizar agendamento %d: %w", id, err)
+	}
+	return nil
+}
+
 // --------------------------------------------------------------------------
 // Manutenção de dados
 // --------------------------------------------------------------------------
@@ -714,6 +912,117 @@ func (d *DB) UpdateSiteDomain(id int, domain string) error {
 }
 
 // --------------------------------------------------------------------------
+// Migrações versionadas
+// --------------------------------------------------------------------------
+
+// migrate aplica as alterações de esquema posteriores à versão inicial.
+// Usamos PRAGMA user_version para saber o que já foi aplicado: bancos criados
+// antes desta versão têm user_version = 0.
+func (d *DB) migrate() error {
+	var version int
+	if err := d.conn.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return fmt.Errorf("erro ao ler versão do banco: %w", err)
+	}
+
+	if version < 1 {
+		// v1: timers (expires_at) e agendamentos.
+		has, err := d.hasColumn("active_blocks", "expires_at")
+		if err != nil {
+			return err
+		}
+		if !has {
+			if _, err := d.conn.Exec("ALTER TABLE active_blocks ADD COLUMN expires_at TEXT"); err != nil {
+				return fmt.Errorf("erro ao adicionar coluna expires_at: %w", err)
+			}
+		}
+		if _, err := d.conn.Exec(`
+			CREATE TABLE IF NOT EXISTS schedules (
+			    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+			    block_id   INTEGER NOT NULL,
+			    days       INTEGER NOT NULL,
+			    start_min  INTEGER NOT NULL,
+			    end_min    INTEGER NOT NULL,
+			    locked     BOOLEAN NOT NULL DEFAULT 0,
+			    lock_chars INTEGER NOT NULL DEFAULT 0,
+			    last_fired TEXT,
+			    FOREIGN KEY (block_id) REFERENCES blocks(id) ON DELETE CASCADE
+			)
+		`); err != nil {
+			return fmt.Errorf("erro ao criar tabela schedules: %w", err)
+		}
+		if _, err := d.conn.Exec("PRAGMA user_version = 1"); err != nil {
+			return fmt.Errorf("erro ao gravar versão do banco: %w", err)
+		}
+	}
+	return nil
+}
+
+// hasColumn verifica se uma tabela possui uma coluna.
+func (d *DB) hasColumn(table, column string) (bool, error) {
+	rows, err := d.conn.Query("SELECT name FROM pragma_table_info(?)", table)
+	if err != nil {
+		return false, fmt.Errorf("erro ao inspecionar tabela %s: %w", table, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+// --------------------------------------------------------------------------
+// Datas
+// --------------------------------------------------------------------------
+
+// formatTime converte um *time.Time para o valor gravado no banco (NULL se nil).
+func formatTime(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.UTC().Format(timeFormat)
+}
+
+// nullTimeScanner é um sql.Scanner que lê uma coluna TEXT (ou NULL) num
+// *time.Time (nil quando a coluna é NULL).
+type nullTimeScanner struct{ dst **time.Time }
+
+// scanTime devolve o destino de Scan para uma coluna de data opcional.
+func scanTime(dst **time.Time) *nullTimeScanner { return &nullTimeScanner{dst: dst} }
+
+// Scan implementa sql.Scanner.
+func (p *nullTimeScanner) Scan(src any) error {
+	if src == nil {
+		*p.dst = nil
+		return nil
+	}
+	var str string
+	switch v := src.(type) {
+	case string:
+		str = v
+	case []byte:
+		str = string(v)
+	case time.Time:
+		t := v.UTC()
+		*p.dst = &t
+		return nil
+	default:
+		return fmt.Errorf("tipo inesperado para data: %T", src)
+	}
+	t, err := time.ParseInLocation(timeFormat, str, time.UTC)
+	if err != nil {
+		return fmt.Errorf("data inválida '%s': %w", str, err)
+	}
+	*p.dst = &t
+	return nil
+}
+
+// --------------------------------------------------------------------------
 // Funções auxiliares (privadas)
 // --------------------------------------------------------------------------
 
@@ -724,7 +1033,7 @@ func (d *DB) getBlockID(name string) (int, error) {
 	var id int
 	err := d.conn.QueryRow("SELECT id FROM blocks WHERE name = ?", name).Scan(&id)
 	if err == sql.ErrNoRows {
-		return 0, fmt.Errorf("bloco '%s' não encontrado", name)
+		return 0, notFoundf("bloco '%s' não encontrado", name)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("erro ao buscar bloco '%s': %w", name, err)

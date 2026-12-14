@@ -46,11 +46,34 @@ This:
 
 The installed program is independent of the source directory — once installed, you can remove the project folder and it keeps working.
 
+### Desktop app (optional)
+
+Open Turkey also ships a desktop GUI (`open-turkey-gui`) with everything the CLI does, plus a system-tray icon, an app picker and timers/schedules. To install it as well:
+
+```bash
+sudo ./install.sh --with-gui
+```
+
+Extra build requirements for the GUI: Node.js/npm and the GTK 4 + WebKitGTK 6.0 development packages (`pkg-config gtk4 webkitgtk-6.0` must succeed). The GUI is built as your user, not as root.
+
+This adds **Open Turkey** to your applications menu and starts it in the tray at login. Closing the window keeps it in the tray. Blocking never depends on the GUI: the daemon enforces everything, and quitting the GUI changes nothing.
+
+What the GUI offers:
+
+- **Blocks dashboard**: every block with its status (inactive / active / locked) and a live countdown for timed blocks.
+- **Block editor**: add or remove websites (full URLs are accepted) and apps. **Browse…** lets you pick from installed applications (`.desktop` entries, including Flatpak/Snap) or from processes that are running right now.
+- **Start dialog**: choose a duration (until stopped, 25 min, 1 h, 2 h, 4 h or custom) and optionally lock the block with a challenge length.
+- **Unlock dialog**: the typing challenge is drawn as an image, so it can't be copied, and pasting or dropping text is disabled.
+- **Schedules**: recurring windows, e.g. weekdays 09:00–17:00.
+- **Tray menu**: active blocks with time left, *Quick start* (until stopped / 25 min / 1 h / 2 h), *Stop* for unlocked blocks, and *Open*/*Quit*. The icon is grey when idle, orange when active and red when locked.
+
 ## Concepts
 
 - **Block**: a set of sites/apps you want to block together.
 - **Active**: a block that is currently in effect (the system is enforcing it).
-- **Lock (`--lock`)**: when enabled, prevents deactivation via `stop`. The only way to deactivate a locked block is `unlock`, which requires completing a typing challenge — deliberate friction to outlast an impulse.
+- **Lock (`--lock`)**: when enabled, prevents deactivation via `stop`. The only way to deactivate a locked block early is `unlock`, which requires completing a typing challenge — deliberate friction to outlast an impulse.
+- **Timer (`--for`)**: a block activated with a duration is deactivated automatically by the daemon when the time runs out, even if it is locked.
+- **Schedule**: a recurring window (days + start/end time) during which the daemon activates a block automatically.
 
 ## Commands
 
@@ -88,7 +111,14 @@ Activate with a lock:
 open-turkey start social-media --lock
 ```
 
-Show status:
+Activate for a fixed time (deactivates automatically, even if locked):
+
+```bash
+open-turkey start social-media --for 90m
+open-turkey start social-media --for 2h --lock --lock-chars 500
+```
+
+Show status (timed blocks show the time left):
 
 ```bash
 open-turkey status
@@ -116,8 +146,9 @@ open-turkey block remove-site social-media instagram.com
 
 Notes:
 
-- If the block is **active**, Open Turkey re-applies the layers so the change takes effect immediately.
-- If the block is **active and locked**, you **cannot** edit its sites/apps. Run `open-turkey unlock <block>` first (which deactivates it), make your changes, then activate again.
+- If the block is **active**, Open Turkey re-applies the layers so the change takes effect immediately. This also applies to locked blocks.
+- If removing an item leaves an active block empty, the block is deactivated.
+- App names must be at least 3 characters long. Names that would match essential processes (Open Turkey itself, the shell, the desktop session, `systemd`…) are rejected, because an app matches whenever its name appears anywhere in a process's command line.
 
 Remove an app (process) from a block:
 
@@ -131,6 +162,22 @@ Remove an entire block (must be inactive):
 open-turkey block remove social-media
 ```
 
+### 4) Schedules
+
+Activate a block automatically during a recurring window:
+
+```bash
+open-turkey block schedule add work --days mon-fri --from 09:00 --to 17:00
+open-turkey block schedule add games --days fri,sat --from 22:00 --to 06:00 --lock   # overnight
+open-turkey block schedule list
+open-turkey block schedule remove 2
+```
+
+- `--days` accepts `mon-fri`, `mon,wed,fri`, `weekdays`, `weekend` or `all`.
+- If `--to` is earlier than `--from`, the window ends the next day. A window belongs to the day it starts on.
+- When the window starts, the daemon activates the block until the window ends. If the block is already active with an earlier end time, the end time is extended instead.
+- Each window triggers only once. If you unlock or stop the block mid-window, it is not re-activated until the next window.
+
 ## Service (daemon) and logs
 
 The daemon is managed by `systemd`:
@@ -139,6 +186,15 @@ The daemon is managed by `systemd`:
 systemctl status open-turkey
 systemctl restart open-turkey
 journalctl -u open-turkey -f
+```
+
+### Local API (used by the GUI)
+
+The daemon serves a small HTTP/JSON API on the Unix socket `/run/open-turkey/api.sock`; this is what the GUI talks to. The socket is world-writable, matching the existing sudoers rule that already lets any local user run `open-turkey-bin` as root. Every state-changing request is logged with the caller's UID:
+
+```bash
+curl --unix-socket /run/open-turkey/api.sock http://localhost/v1/status
+journalctl -u open-turkey | grep api:
 ```
 
 ## Uninstall

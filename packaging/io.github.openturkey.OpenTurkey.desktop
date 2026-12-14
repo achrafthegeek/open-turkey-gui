@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Open Turkey
+GenericName=Website and App Blocker
+Comment=Block distracting websites and apps
+Exec=/usr/local/bin/open-turkey-gui
+Icon=io.github.openturkey.OpenTurkey
+Terminal=false
+Categories=Utility;
+Keywords=focus;block;productivity;distraction;
+StartupWMClass=io.github.openturkey.OpenTurkey
+SingleMainWindow=true

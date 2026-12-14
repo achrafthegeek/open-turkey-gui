@@ -1,0 +1,84 @@
+import { api, onEvent } from "./api";
+import { toUiError } from "./errors";
+import type { Status, StatusEvent } from "./types";
+
+// Estado global da interface.
+export const ui = $state({
+  loaded: false,
+  connected: true,
+  status: null as Status | null,
+  // Relógio local (ms) atualizado a cada segundo, para as contagens regressivas.
+  now: Date.now(),
+  view: "blocks" as "blocks" | "schedules",
+  block: null as string | null, // bloco aberto no editor
+  startDialog: null as string | null,
+  unlockDialog: null as string | null,
+});
+
+export interface Toast {
+  id: number;
+  kind: "ok" | "error";
+  text: string;
+}
+export const toasts = $state<Toast[]>([]);
+let toastSeq = 0;
+
+export function toast(text: string, kind: Toast["kind"] = "ok") {
+  const id = ++toastSeq;
+  toasts.push({ id, kind, text });
+  setTimeout(() => dismiss(id), kind === "error" ? 7000 : 3500);
+}
+
+export function dismiss(id: number) {
+  const i = toasts.findIndex((t) => t.id === id);
+  if (i >= 0) toasts.splice(i, 1);
+}
+
+export function showError(e: unknown) {
+  const err = toUiError(e);
+  if (err.code === "unavailable") ui.connected = false;
+  toast(err.message, "error");
+}
+
+function apply(ev: StatusEvent) {
+  ui.loaded = true;
+  ui.connected = ev.connected && !!ev.status;
+  if (ev.status) ui.status = ev.status;
+}
+
+export async function refresh() {
+  try {
+    apply(await api.refresh());
+  } catch (e) {
+    showError(e);
+  }
+}
+
+// run executa uma ação, mostra erros e atualiza o status. Devolve true se deu certo.
+export async function run(fn: () => Promise<unknown>, okText?: string): Promise<boolean> {
+  try {
+    await fn();
+    if (okText) toast(okText);
+    return true;
+  } catch (e) {
+    showError(e);
+    return false;
+  } finally {
+    refresh();
+  }
+}
+
+export function openBlock(name: string | null) {
+  ui.view = "blocks";
+  ui.block = name;
+}
+
+export function init() {
+  onEvent<StatusEvent>("status", apply);
+  onEvent<{ block: string }>("navigate", (d) => openBlock(d.block));
+  onEvent<{ error: string }>("toast", (d) => {
+    showError({ cause: d.error });
+  });
+  setInterval(() => (ui.now = Date.now()), 1000);
+  refresh();
+}

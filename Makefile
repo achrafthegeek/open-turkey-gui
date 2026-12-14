@@ -25,6 +25,14 @@ SERVICE_PATH=/etc/systemd/system
 # Diretorio para armazenar o banco de dados SQLite
 DB_DIR=/var/lib/open-turkey
 
+# Interface grafica (opcional). E um modulo Go separado (gui/) porque precisa
+# de CGo (Wails + GTK4/WebKitGTK 6.0); o CLI continua compilando sem CGo.
+GUI_BINARY=open-turkey-gui
+APP_ID=io.github.openturkey.OpenTurkey
+DESKTOP_DIR=/usr/share/applications
+ICON_DIR=/usr/share/icons/hicolor/scalable/apps
+AUTOSTART_DIR=/etc/xdg/autostart
+
 # Inclui o Go instalado em /usr/local/go/bin no PATH
 export PATH := /usr/local/go/bin:$(PATH)
 
@@ -104,6 +112,40 @@ exec sudo $(INSTALL_PATH)/$(BINARY_INSTALLED) "$$@"\n' > $(INSTALL_PATH)/$(BINAR
 	@echo ">> Instalacao concluida com sucesso!"
 
 # -------------------------------------------------------
+# gui: compila a interface grafica (open-turkey-gui)
+#
+# Requer: Node.js/npm, e as bibliotecas de desenvolvimento do
+# GTK4 e do WebKitGTK 6.0 (pkg-config: gtk4 webkitgtk-6.0).
+# Rode como usuario comum (nao como root): o npm cria node_modules/.
+# -------------------------------------------------------
+.PHONY: gui
+gui:
+	@echo ">> Compilando o frontend da GUI..."
+	cd gui/frontend && npm ci && npm run build
+	@echo ">> Compilando o $(GUI_BINARY)..."
+	cd gui && CGO_ENABLED=1 go build -tags production -trimpath -ldflags "-s -w" -o ../$(GUI_BINARY) .
+
+# -------------------------------------------------------
+# install-gui: instala a GUI ja compilada (rode "make gui" antes),
+#              o atalho no menu de aplicativos, o icone e o
+#              autostart (inicia na bandeja ao fazer login)
+# -------------------------------------------------------
+.PHONY: install-gui
+install-gui:
+	@test -f $(GUI_BINARY) || { echo "Erro: $(GUI_BINARY) nao encontrado. Rode 'make gui' antes (como usuario comum)."; exit 1; }
+	@echo ">> Instalando $(GUI_BINARY)..."
+	tmp="$(INSTALL_PATH)/.$(GUI_BINARY).tmp.$$$$"; \
+	cp $(GUI_BINARY) "$$tmp"; \
+	chmod 755 "$$tmp"; \
+	mv -f "$$tmp" $(INSTALL_PATH)/$(GUI_BINARY)
+	install -Dm644 packaging/$(APP_ID).desktop $(DESKTOP_DIR)/$(APP_ID).desktop
+	install -Dm644 packaging/$(APP_ID).svg $(ICON_DIR)/$(APP_ID).svg
+	install -Dm644 packaging/open-turkey-gui-autostart.desktop $(AUTOSTART_DIR)/open-turkey-gui.desktop
+	-gtk-update-icon-cache -q -t /usr/share/icons/hicolor 2>/dev/null
+	-update-desktop-database -q $(DESKTOP_DIR) 2>/dev/null
+	@echo ">> GUI instalada. Abra 'Open Turkey' no menu de aplicativos."
+
+# -------------------------------------------------------
 # uninstall: para o servico, desabilita, remove o binario
 #            e o arquivo de servico do systemd
 # -------------------------------------------------------
@@ -126,6 +168,12 @@ uninstall:
 	@echo ">> Removendo regra sudoers..."
 	rm -f $(SUDOERS_FILE)
 
+	@echo ">> Removendo a GUI (se instalada)..."
+	rm -f $(INSTALL_PATH)/$(GUI_BINARY)
+	rm -f $(DESKTOP_DIR)/$(APP_ID).desktop
+	rm -f $(ICON_DIR)/$(APP_ID).svg
+	rm -f $(AUTOSTART_DIR)/open-turkey-gui.desktop
+
 	@echo ">> Desinstalacao concluida com sucesso!"
 
 # -------------------------------------------------------
@@ -134,5 +182,6 @@ uninstall:
 .PHONY: clean
 clean:
 	@echo ">> Limpando artefatos de compilacao..."
-	rm -f $(BINARY_NAME)
+	rm -f $(BINARY_NAME) $(GUI_BINARY)
+	rm -rf gui/frontend/dist
 	@echo ">> Limpeza concluida!"

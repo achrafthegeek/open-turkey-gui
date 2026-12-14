@@ -24,6 +24,10 @@ import (
 var rootCmd = &cobra.Command{
 	Use:   "open-turkey",
 	Short: "Bloqueador de produtividade para Linux via linha de comando",
+	// Erros são exibidos uma única vez por Execute(); sem isso o Cobra
+	// imprimiria a mensagem (em inglês) e a ajuda inteira a cada erro.
+	SilenceUsage:  true,
+	SilenceErrors: true,
 }
 
 // Execute inicializa e executa o comando raiz do Cobra.

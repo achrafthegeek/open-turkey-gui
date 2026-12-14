@@ -27,12 +27,12 @@
 package lock
 
 import (
-	"bufio"
 	"crypto/rand"
 	"fmt"
 	"math/big"
-	"os"
 	"strings"
+
+	"github.com/brunodcdo/open-turkey/pkg/model"
 )
 
 // DefaultLockChars é a quantidade padrão de caracteres do desafio.
@@ -97,100 +97,42 @@ func GenerateChallenge(length int) (string, error) {
 	return string(result), nil
 }
 
-// RunChallenge executa o desafio completo de digitação.
+// Verify compara o texto digitado com o desafio, caractere por caractere.
 //
-// Fluxo:
-//  1. Gera a string aleatória com GenerateChallenge
-//  2. Mostra a string formatada para o usuário (quebrada em linhas de 70 caracteres)
-//  3. Lê o que o usuário digitou via stdin (teclado)
-//  4. Compara caractere por caractere
-//  5. Se bateu: ótimo, desbloqueio autorizado
-//  6. Se não bateu: mostra exatamente onde errou para ajudar na próxima tentativa
-//
-// Retorna true se o desafio foi completado com sucesso, false caso contrário.
-func RunChallenge(length int) (bool, error) {
-	// Passo 1: Gerar o desafio
-	challenge, err := GenerateChallenge(length)
-	if err != nil {
-		return false, fmt.Errorf("falha ao gerar desafio: %w", err)
+// Não faz nenhuma entrada/saída: quem chama (o CLI no terminal, ou o daemon
+// atendendo a GUI) decide como apresentar o resultado. Quando há divergência,
+// Position indica (a partir de 1) o primeiro caractere errado, para ajudar o
+// usuário na próxima tentativa.
+func Verify(challenge, input string) model.UnlockResult {
+	res := model.UnlockResult{
+		OK:          input == challenge,
+		TypedLen:    len(input),
+		RequiredLen: len(challenge),
+	}
+	if res.OK {
+		return res
 	}
 
-	// Passo 2: Mostrar o desafio formatado para o usuário.
-	// Quebramos em linhas de 70 caracteres para facilitar a leitura.
-	// Uma linha com 300 caracteres seria impossível de acompanhar.
-	fmt.Println()
-	fmt.Println("=== DESAFIO DE DESBLOQUEIO ===")
-	fmt.Println()
-	fmt.Printf("Para desbloquear, digite EXATAMENTE o texto abaixo (%d caracteres):\n", length)
-	fmt.Println()
-	fmt.Println(formatChallenge(challenge, 70))
-	fmt.Println()
-
-	// Passo 3: Ler a entrada do usuário.
-	// Usamos bufio.Scanner porque ele lê uma linha inteira de uma vez.
-	// O Scanner padrão do Go (fmt.Scan) para no primeiro espaço, o que
-	// não serve para nós — nossa string pode ter qualquer caractere.
-	fmt.Print("Digite o texto acima: ")
-	scanner := bufio.NewScanner(os.Stdin)
-
-	// Por padrão, o Scanner tem um limite de ~64KB por linha.
-	// Para desafios muito grandes, precisamos aumentar esse buffer.
-	// 1MB é mais que suficiente para qualquer desafio razoável.
-	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
-
-	// Scan() lê uma linha do stdin. Retorna false se houver erro ou EOF.
-	if !scanner.Scan() {
-		if err := scanner.Err(); err != nil {
-			return false, fmt.Errorf("erro ao ler entrada do usuário: %w", err)
-		}
-		// Se Scan() retorna false sem erro, significa EOF (o usuário
-		// fechou o terminal ou redirecionou /dev/null, por exemplo).
-		return false, fmt.Errorf("entrada vazia — nenhum texto foi digitado")
-	}
-
-	// scanner.Text() retorna a linha lida, já sem o '\n' final.
-	// Não precisamos fazer trim manual — o Scanner já cuida disso.
-	input := scanner.Text()
-
-	// Passo 4: Comparar a entrada com o desafio.
-	// Primeiro fazemos uma comparação rápida (strings iguais?).
-	if input == challenge {
-		// Passo 5: Sucesso!
-		fmt.Println()
-		fmt.Println("Desbloqueio autorizado! Desafio concluído com sucesso.")
-		return true, nil
-	}
-
-	// Passo 6: Falha — vamos encontrar onde está o primeiro erro
-	// para ajudar o usuário na próxima tentativa.
-	fmt.Println()
-	fmt.Println("Texto incorreto! Desbloqueio negado.")
-
-	// Encontramos a primeira posição onde os textos diferem.
-	// Percorremos caractere por caractere até achar a diferença.
 	minLen := len(input)
 	if len(challenge) < minLen {
 		minLen = len(challenge)
 	}
-
 	for i := 0; i < minLen; i++ {
 		if input[i] != challenge[i] {
-			// Mostramos a posição (começando em 1, não em 0, porque
-			// para um usuário comum "posição 0" não faz sentido).
-			fmt.Printf("Erro na posição %d: esperado '%c', digitado '%c'\n", i+1, challenge[i], input[i])
-			return false, nil
+			res.Position = i + 1
+			res.Expected = string(challenge[i])
+			res.Got = string(input[i])
+			return res
 		}
 	}
+	// Um texto é prefixo do outro: a diferença está só no comprimento
+	// (TypedLen vs RequiredLen).
+	return res
+}
 
-	// Se chegamos aqui, um texto é prefixo do outro (um é mais curto).
-	// Isso significa que o usuário digitou caracteres a mais ou a menos.
-	if len(input) < len(challenge) {
-		fmt.Printf("Texto muito curto! Você digitou %d caracteres, mas são necessários %d.\n", len(input), len(challenge))
-	} else {
-		fmt.Printf("Texto muito longo! Você digitou %d caracteres, mas são necessários %d.\n", len(input), len(challenge))
-	}
-
-	return false, nil
+// FormatChallenge quebra o desafio em linhas de largura fixa para exibição.
+func FormatChallenge(text string, lineWidth int) string {
+	return formatChallenge(text, lineWidth)
 }
 
 // formatChallenge quebra o texto do desafio em linhas de largura fixa.

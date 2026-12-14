@@ -60,7 +60,9 @@ var daemonCmd = &cobra.Command{
 		// Esta chamada é BLOQUEANTE — ela só retorna quando o daemon
 		// é encerrado (por sinal ou erro fatal). Enquanto o daemon
 		// estiver rodando, a execução fica "presa" aqui dentro.
-		return daemon.Run()
+		dbPath, _ := cmd.Flags().GetString("db")
+		dryRun, _ := cmd.Flags().GetBool("dry-run")
+		return daemon.Run(daemon.Options{DBPath: dbPath, DryRun: dryRun})
 	},
 }
 
@@ -73,5 +75,9 @@ var daemonCmd = &cobra.Command{
 // Como todos os arquivos do pacote "cli" são carregados juntos,
 // cada arquivo pode ter seu próprio init() e todos serão executados.
 func init() {
+	daemonCmd.Flags().String("db", "", "Caminho alternativo do banco de dados (desenvolvimento)")
+	daemonCmd.Flags().Bool("dry-run", false, "Não alterar o sistema; apenas registrar o que seria aplicado (desenvolvimento)")
+	daemonCmd.Flags().MarkHidden("db")
+	daemonCmd.Flags().MarkHidden("dry-run")
 	rootCmd.AddCommand(daemonCmd)
 }

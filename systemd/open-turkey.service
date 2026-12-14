@@ -20,6 +20,10 @@ ExecStart=/usr/local/bin/open-turkey-bin daemon
 Restart=always
 # Aguarda 5 segundos antes de reiniciar o servico
 RestartSec=5
+# Cria /run/open-turkey, onde o daemon abre o socket da API usada pela GUI
+# (/run/open-turkey/api.sock). O systemd remove o diretorio ao parar.
+RuntimeDirectory=open-turkey
+RuntimeDirectoryMode=0755
 # Redireciona a saida padrao para o journal do systemd
 StandardOutput=journal
 # Redireciona a saida de erro para o journal do systemd
