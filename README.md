@@ -60,16 +60,31 @@ go version && node --version && pkg-config --exists gtk4 webkitgtk-6.0 && echo O
 ```bash
 git clone https://github.com/achrafthegeek/open-turkey-gui.git
 cd open-turkey-gui
-sudo ./install.sh --with-gui
+./install.sh --with-gui
 ```
 
-The script:
+Run it as your normal user: it asks for your password through `sudo` itself. The script:
 
 - builds and installs the `open-turkey` CLI and the root daemon (`open-turkey.service`), then starts the daemon;
 - builds the desktop app **as your user**, not as root, and installs it as `/usr/local/bin/open-turkey-gui`;
 - adds **Open Turkey** to your applications menu and sets it to start in the tray when you log in.
 
 Once installed, the program doesn't need the source folder any more.
+
+### Updating
+
+Pull the new version and run the same command again:
+
+```bash
+git pull
+./install.sh --with-gui
+```
+
+The script detects the existing installation and updates it in place. It:
+
+- **keeps your database**, including every block, its sites and apps, and your schedules;
+- **restarts the daemon** with the new version. Active sessions carry on, along with their timers and locks, and nothing is unblocked during the restart;
+- **restarts the desktop app** if it was running, so the tray icon comes back on the new version.
 
 ### 3. First run
 
@@ -132,7 +147,7 @@ Everything in the GUI is also available from the terminal. The CLI works even wh
 If you don't want the desktop app, you only need Go and `iptables`:
 
 ```bash
-sudo ./install.sh
+./install.sh
 ```
 
 This:
@@ -142,7 +157,7 @@ This:
 - installs and starts `open-turkey.service`;
 - creates the database at `/var/lib/open-turkey/open-turkey.db`.
 
-You can add the GUI later with `sudo ./install.sh --with-gui`.
+You can add the GUI later with `./install.sh --with-gui`. The same command also updates an existing installation.
 
 ### 1) Create and configure a block
 

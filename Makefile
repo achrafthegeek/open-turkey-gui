@@ -104,10 +104,15 @@ exec sudo $(INSTALL_PATH)/$(BINARY_INSTALLED) "$$@"\n' > $(INSTALL_PATH)/$(BINAR
 	@echo ">> Creating the database directory at $(DB_DIR)..."
 	mkdir -p $(DB_DIR)
 
-	@echo ">> Enabling and starting the service..."
+	@echo ">> Enabling and (re)starting the service..."
+	# "restart" (not "start"): on an update the service is already running
+	# the old binary. Restarting loads the new one; it reads the existing
+	# database at startup, so blocks, active sessions, timers and locks
+	# carry on as before. Stopping the daemon doesn't clear the blocking
+	# layers, so nothing is unblocked during the restart.
 	systemctl daemon-reload
 	systemctl enable open-turkey.service
-	systemctl start open-turkey.service
+	systemctl restart open-turkey.service
 
 	@echo ">> Installation complete!"
 

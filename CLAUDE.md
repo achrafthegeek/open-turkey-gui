@@ -11,7 +11,7 @@ making sure the blocking layers stay applied.
 ```bash
 export PATH="/usr/local/go/bin:$PATH"
 make build            # CGO_ENABLED=0 go build -o open-turkey ./cmd/open-turkey
-sudo ./install.sh     # builds + installs the binary, wrapper, sudoers rule, systemd unit and DB
+./install.sh          # builds + installs (or updates) the binary, wrapper, sudoers rule, systemd unit and DB; asks for sudo itself
 ```
 
 The build is CGo-free because the SQLite driver is `modernc.org/sqlite` (pure Go).
@@ -21,7 +21,7 @@ GUI (optional, separate Go module in `gui/`, needs CGo + npm + GTK4/WebKitGTK 6.
 
 ```bash
 make gui                       # npm ci + vite build + go build -tags production
-sudo ./install.sh --with-gui   # also installs the GUI, .desktop entry, icon and autostart
+./install.sh --with-gui        # also installs the GUI, .desktop entry, icon and autostart (restarts a running GUI)
 ```
 
 Developing the GUI without root (fake daemon that doesn't touch the system):
