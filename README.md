@@ -6,10 +6,12 @@ Open Turkey GUI is a fork of **[Open Turkey](https://github.com/bdcdo/open-turke
 
 This fork adds:
 
-- a **desktop app** with a **system tray** icon;
+- a **desktop app** with a **system tray** icon and a **dashboard** of every session running now, with live countdowns;
 - an **app picker** that lists installed and running apps;
 - **timed blocks** and **weekly schedules**;
 - a **YouTube filter** that hides the home feed, Shorts, suggestions, autoplay, comments and the other algorithmic feeds, in every browser and without an extension;
+- a stand-alone **YouTube blocker** with its own lock and schedules: lock it with no time limit and only typing the unlock challenge turns it off;
+- **locked blocks can't be emptied**: while a block is locked you can add to it, but not remove anything;
 - a local API that lets the daemon and the GUI talk to each other;
 - an English translation of the whole codebase.
 
