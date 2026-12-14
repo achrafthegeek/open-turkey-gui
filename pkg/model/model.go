@@ -1,14 +1,14 @@
-// Package model define os tipos compartilhados entre o núcleo (internal/core),
-// a API do daemon (internal/api), o cliente público (pkg/client) e a GUI.
+// Package model defines the types shared by the core (internal/core), the
+// daemon API (internal/api), the public client (pkg/client) and the GUI.
 //
-// Fica em pkg/ (e não em internal/) porque a GUI é um módulo Go separado
-// (precisa de CGo por causa do Wails) e módulos externos não podem importar
-// pacotes internal/. Este pacote não tem dependências além da stdlib.
+// It lives in pkg/ (not internal/) because the GUI is a separate Go module
+// (it needs CGo for Wails) and external modules cannot import internal/
+// packages. This package depends only on the standard library.
 package model
 
 import "time"
 
-// BlockSummary é a visão resumida de um bloco (usada em listagens e status).
+// BlockSummary is the condensed view of a block (used in listings and status).
 type BlockSummary struct {
 	Name      string     `json:"name"`
 	SiteCount int        `json:"siteCount"`
@@ -20,25 +20,25 @@ type BlockSummary struct {
 	CreatedAt string     `json:"createdAt"`
 }
 
-// Block traz todos os detalhes de um bloco, incluindo as listas completas.
+// Block holds all of a block's details, including the full lists.
 type Block struct {
 	BlockSummary
 	Sites []string `json:"sites"`
 	Apps  []string `json:"apps"`
 }
 
-// Status é o retrato atual de todos os blocos.
+// Status is a snapshot of all blocks.
 type Status struct {
 	Blocks []BlockSummary `json:"blocks"`
 	Now    time.Time      `json:"now"`
 }
 
-// Schedule é uma janela recorrente em que um bloco é ativado automaticamente.
+// Schedule is a recurring window during which a block is activated automatically.
 //
-// Days é uma máscara de bits: bit 0 = segunda, bit 1 = terça, ..., bit 6 = domingo.
-// StartMin e EndMin são minutos desde a meia-noite (horário local). Se EndMin
-// for menor ou igual a StartMin, a janela atravessa a meia-noite e termina no
-// dia seguinte (ex.: 22:00 → 06:00).
+// Days is a bitmask: bit 0 = Monday, bit 1 = Tuesday, ..., bit 6 = Sunday.
+// StartMin and EndMin are minutes since midnight (local time). If EndMin is
+// less than or equal to StartMin, the window crosses midnight and ends the
+// next day (e.g. 22:00 → 06:00).
 type Schedule struct {
 	ID        int64  `json:"id"`
 	Block     string `json:"block"`
@@ -49,7 +49,7 @@ type Schedule struct {
 	LockChars int    `json:"lockChars"`
 }
 
-// Máscaras de dias da semana para Schedule.Days.
+// Weekday masks for Schedule.Days.
 const (
 	Monday = 1 << iota
 	Tuesday
@@ -64,25 +64,25 @@ const (
 	AllDays  = Weekdays | Weekend
 )
 
-// StartRequest são as opções de ativação de um bloco.
-// DurationSec = 0 significa "até ser desativado manualmente".
+// StartRequest holds the options for activating a block.
+// DurationSec = 0 means "until deactivated manually".
 type StartRequest struct {
 	Lock        bool `json:"lock"`
 	LockChars   int  `json:"lockChars"`
 	DurationSec int  `json:"durationSec"`
 }
 
-// ListRequest carrega uma lista de domínios ou processos.
+// ListRequest carries a list of domains or process names.
 type ListRequest struct {
 	Items []string `json:"items"`
 }
 
-// CreateBlockRequest cria um bloco novo.
+// CreateBlockRequest creates a new block.
 type CreateBlockRequest struct {
 	Name string `json:"name"`
 }
 
-// Challenge é um desafio de digitação emitido pelo daemon para destravar um bloco.
+// Challenge is a typing challenge issued by the daemon to unlock a block.
 type Challenge struct {
 	ID        string    `json:"id"`
 	Text      string    `json:"text"`
@@ -90,14 +90,14 @@ type Challenge struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-// UnlockRequest envia o texto digitado para o desafio identificado por ID.
+// UnlockRequest submits the typed text for the challenge identified by ID.
 type UnlockRequest struct {
 	ID    string `json:"id"`
 	Input string `json:"input"`
 }
 
-// UnlockResult descreve o resultado da verificação do desafio.
-// Position é 1-based e só é preenchido quando há um caractere divergente.
+// UnlockResult describes the outcome of a challenge verification.
+// Position is 1-based and only set when a character mismatches.
 type UnlockResult struct {
 	OK          bool   `json:"ok"`
 	Position    int    `json:"position,omitempty"`
@@ -107,8 +107,8 @@ type UnlockResult struct {
 	RequiredLen int    `json:"requiredLen"`
 }
 
-// ErrorCode classifica erros da API para que clientes (como a GUI) possam
-// mostrar mensagens próprias sem depender do texto (que está em português).
+// ErrorCode classifies API errors so clients (like the GUI) can show their
+// own messages without depending on the message text.
 type ErrorCode string
 
 const (
@@ -126,7 +126,7 @@ const (
 	ErrInternal        ErrorCode = "internal"
 )
 
-// APIError é o corpo JSON de uma resposta de erro.
+// APIError is the JSON body of an error response.
 type APIError struct {
 	Code    ErrorCode `json:"code"`
 	Message string    `json:"message"`

@@ -1,6 +1,6 @@
-// Mensagens em inglês para os códigos de erro da API (pkg/model.ErrorCode).
-// O texto original do daemon está em português, por isso não é exibido
-// diretamente, exceto como último recurso.
+// UI messages for the API error codes (pkg/model.ErrorCode). The daemon's own
+// messages are English too, but these are friendlier and more actionable; the
+// raw daemon message is shown only for codes without an entry here.
 
 const messages: Record<string, string> = {
   unavailable: "The Open Turkey service isn't running. Start it with: sudo systemctl start open-turkey",
@@ -24,17 +24,17 @@ export interface UiError {
   raw: string;
 }
 
-// toUiError converte um erro vindo de uma chamada Go (error.cause = {code, message}).
+// toUiError converts an error from a Go call (error.cause = {code, message}).
 export function toUiError(e: unknown): UiError {
   let cause: any = (e as any)?.cause;
   if (typeof cause === "string") {
     try {
       cause = JSON.parse(cause);
     } catch {
-      /* mantém string */
+      /* keep as string */
     }
   }
   const code: string = cause?.code ?? "internal";
   const raw: string = cause?.message ?? (e as any)?.message ?? String(e);
-  return { code, raw, message: messages[code] ?? `Something went wrong: ${raw}` };
+  return { code, raw, message: messages[code] ?? raw };
 }

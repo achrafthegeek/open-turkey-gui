@@ -20,7 +20,7 @@ func (n *nopEnforcer) Apply(_, _ []string) error  { n.applied = true; return nil
 func (n *nopEnforcer) Ensure(_, _ []string) error { n.applied = true; return nil }
 func (n *nopEnforcer) Clear() error               { n.applied = false; return nil }
 
-// setup sobe o servidor num socket Unix real e devolve um cliente apontado para ele.
+// setup starts the server on a real Unix socket and returns a client pointed at it.
 func setup(t *testing.T) (*client.Client, *Server, *nopEnforcer) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "ot-api")
@@ -55,7 +55,7 @@ func setup(t *testing.T) (*client.Client, *Server, *nopEnforcer) {
 func wantCode(t *testing.T, err error, code model.ErrorCode) {
 	t.Helper()
 	if got := client.CodeOf(err); got != code {
-		t.Fatalf("err = %v (código %q), want %q", err, got, code)
+		t.Fatalf("err = %v (code %q), want %q", err, got, code)
 	}
 }
 
@@ -65,7 +65,7 @@ func TestBlockLifecycleOverSocket(t *testing.T) {
 
 	st, err := c.Status(ctx)
 	if err != nil || len(st.Blocks) != 0 {
-		t.Fatalf("status inicial = %+v, %v", st, err)
+		t.Fatalf("initial status = %+v, %v", st, err)
 	}
 
 	if err := c.CreateBlock(ctx, "social media"); err != nil {
@@ -92,7 +92,7 @@ func TestBlockLifecycleOverSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !enf.applied {
-		t.Fatal("camadas deveriam estar aplicadas")
+		t.Fatal("layers should be applied")
 	}
 	st, _ = c.Status(ctx)
 	if !st.Blocks[0].Active || st.Blocks[0].ExpiresAt == nil {
@@ -122,7 +122,7 @@ func TestUnlockChallenge(t *testing.T) {
 	}
 	wantCode(t, c.Stop(ctx, "b"), model.ErrLocked)
 
-	// Sem desafio emitido.
+	// No challenge issued.
 	_, err := c.Unlock(ctx, "b", "nope", "x")
 	wantCode(t, err, model.ErrChallengeFailed)
 
@@ -131,7 +131,7 @@ func TestUnlockChallenge(t *testing.T) {
 		t.Fatalf("challenge = %+v, %v", ch, err)
 	}
 
-	// Errado: resultado OK=false, e o desafio é consumido.
+	// Wrong: result OK=false, and the challenge is consumed.
 	res, err := c.Unlock(ctx, "b", ch.ID, ch.Text[:5])
 	if err != nil || res.OK || res.TypedLen != 5 || res.RequiredLen != 12 {
 		t.Fatalf("res = %+v, %v", res, err)
@@ -139,21 +139,21 @@ func TestUnlockChallenge(t *testing.T) {
 	_, err = c.Unlock(ctx, "b", ch.ID, ch.Text)
 	wantCode(t, err, model.ErrChallengeFailed)
 
-	// Desafio expirado.
+	// Expired challenge.
 	ch, _ = c.NewChallenge(ctx, "b")
 	srv.now = func() time.Time { return time.Now().Add(ChallengeTTL + time.Second) }
 	_, err = c.Unlock(ctx, "b", ch.ID, ch.Text)
 	wantCode(t, err, model.ErrChallengeFailed)
 	srv.now = time.Now
 
-	// Certo.
+	// Correct.
 	ch, _ = c.NewChallenge(ctx, "b")
 	res, err = c.Unlock(ctx, "b", ch.ID, ch.Text)
 	if err != nil || !res.OK {
 		t.Fatalf("res = %+v, %v", res, err)
 	}
 	if enf.applied {
-		t.Fatal("camadas deveriam ter sido removidas")
+		t.Fatal("layers should have been removed")
 	}
 	_, err = c.NewChallenge(ctx, "b")
 	wantCode(t, err, model.ErrNotActive)

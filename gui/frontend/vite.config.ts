@@ -7,7 +7,7 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     rollupOptions: {
-      // Servido pelo próprio Wails em tempo de execução.
+      // Served by Wails itself at runtime.
       external: ["/wails/runtime.js"],
     },
   },

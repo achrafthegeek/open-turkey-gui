@@ -1,10 +1,10 @@
-// Package apps lista aplicativos que o usuário pode querer bloquear: processos
-// em execução e aplicativos instalados (arquivos .desktop).
+// Package apps lists applications the user may want to block: running
+// processes and installed applications (.desktop files).
 //
-// Roda como o usuário comum (na GUI), sem privilégios. O resultado é um nome
-// de processo adequado para "block add-app" — lembrando que o bloqueio compara
-// com /proc/<pid>/comm (igualdade) e procura o nome como substring na linha de
-// comando (/proc/<pid>/cmdline).
+// It runs as the regular user (in the GUI), unprivileged. Each result is a
+// process name suitable for "block add-app". Keep in mind that blocking
+// compares against /proc/<pid>/comm (exact match) and looks for the name as a
+// substring of the command line (/proc/<pid>/cmdline).
 package apps
 
 import (
@@ -17,25 +17,25 @@ import (
 	"syscall"
 )
 
-// App é um candidato a bloqueio.
+// App is a blocking candidate.
 type App struct {
-	// Process é o nome a ser bloqueado (ex.: "discord", "com.spotify.Client").
+	// Process is the name to block (e.g. "discord", "com.spotify.Client").
 	Process string `json:"process"`
-	// Label é o nome amigável (Name= do .desktop, ou o próprio processo).
+	// Label is the friendly name (the .desktop Name=, or the process itself).
 	Label string `json:"label"`
-	// Icon é o valor de Icon= do .desktop (nome de ícone ou caminho), se houver.
+	// Icon is the .desktop Icon= value (icon name or path), if any.
 	Icon string `json:"icon,omitempty"`
-	// Source é "running" ou "installed".
+	// Source is "running" or "installed".
 	Source string `json:"source"`
-	// Detail traz informação extra (caminho do executável ou linha Exec=).
+	// Detail holds extra info (executable path or Exec= line).
 	Detail string `json:"detail,omitempty"`
 }
 
 // ============================================================================
-// Processos em execução
+// Running processes
 // ============================================================================
 
-// ignoredRunning são processos de infraestrutura que não faz sentido oferecer.
+// ignoredRunning are infrastructure processes not worth offering.
 var ignoredRunning = map[string]bool{
 	"systemd": true, "dbus-daemon": true, "dbus-broker": true, "dbus-broker-launch": true,
 	"pipewire": true, "pipewire-pulse": true, "wireplumber": true, "xdg-desktop-portal": true,
@@ -46,7 +46,7 @@ var ignoredRunning = map[string]bool{
 	"gpg-agent": true, "open-turkey-gui": true, "bwrap": true, "flatpak-session-helper": true,
 }
 
-// Running lista os processos do usuário atual, sem duplicatas.
+// Running lists the current user's processes, without duplicates.
 func Running() ([]App, error) {
 	return runningIn("/proc", uint32(os.Getuid()))
 }
@@ -69,7 +69,7 @@ func runningIn(procDir string, uid uint32) ([]App, error) {
 		}
 		cmdline, err := os.ReadFile(filepath.Join(dir, "cmdline"))
 		if err != nil || len(cmdline) == 0 {
-			continue // threads de kernel não têm cmdline
+			continue // kernel threads have no cmdline
 		}
 		commB, _ := os.ReadFile(filepath.Join(dir, "comm"))
 		comm := strings.TrimSpace(string(commB))
@@ -77,9 +77,9 @@ func runningIn(procDir string, uid uint32) ([]App, error) {
 		exe, _ := os.Readlink(filepath.Join(dir, "exe"))
 		exe = strings.TrimSuffix(exe, " (deleted)")
 
-		// Preferimos o nome do executável: o comm é truncado em 15 caracteres
-		// ("telegram-deskto"). Interpretadores (python, node...) são a exceção:
-		// aí o comm costuma ser mais específico.
+		// Prefer the executable name: comm is truncated to 15 characters
+		// ("telegram-deskto"). Interpreters (python, node...) are the
+		// exception, where comm is usually more specific.
 		name := comm
 		if base := filepath.Base(exe); exe != "" && !isInterpreter(base) {
 			name = base
@@ -98,7 +98,7 @@ func runningIn(procDir string, uid uint32) ([]App, error) {
 	return out, nil
 }
 
-// ignoredPrefixes são famílias de serviços de sessão (KDE/GNOME/freedesktop).
+// ignoredPrefixes are families of session services (KDE/GNOME/freedesktop).
 var ignoredPrefixes = []string{
 	"(", "kworker", "akonadi", "baloo", "kactivitymanage", "kwalletd", "kdeconnect",
 	"org_kde", "xdg-", "gvfs", "at-spi", "polkit", "evolution-", "gsd-", "ibus",
@@ -106,7 +106,7 @@ var ignoredPrefixes = []string{
 	"plasma-", "kscreen", "ksecretd", "obex", "geoclue", "systemd-",
 }
 
-// isBackgroundProcess filtra serviços da sessão, que ninguém quer bloquear.
+// isBackgroundProcess filters out session services nobody wants to block.
 func isBackgroundProcess(name, exe string) bool {
 	lower := strings.ToLower(name)
 	if ignoredRunning[lower] {
@@ -117,7 +117,7 @@ func isBackgroundProcess(name, exe string) bool {
 			return true
 		}
 	}
-	// Executáveis auxiliares ficam em /usr/lib*/ e /usr/libexec/.
+	// Helper executables live in /usr/lib*/ and /usr/libexec/.
 	for _, dir := range []string{"/usr/lib/", "/usr/lib64/", "/usr/libexec/", "/lib/"} {
 		if strings.HasPrefix(exe, dir) {
 			return true
@@ -136,16 +136,16 @@ func isInterpreter(base string) bool {
 }
 
 // ============================================================================
-// Aplicativos instalados (.desktop)
+// Installed applications (.desktop)
 // ============================================================================
 
-// Installed lista aplicativos com entrada .desktop visível.
+// Installed lists applications with a visible .desktop entry.
 func Installed() ([]App, error) {
 	return installedIn(applicationDirs())
 }
 
-// applicationDirs devolve os diretórios "applications" do XDG, em ordem de
-// prioridade (o primeiro .desktop com um dado ID vence).
+// applicationDirs returns the XDG "applications" directories in priority
+// order (the first .desktop file with a given ID wins).
 func applicationDirs() []string {
 	home, _ := os.UserHomeDir()
 	dataHome := os.Getenv("XDG_DATA_HOME")
@@ -217,7 +217,7 @@ func (e desktopEntry) visible() bool {
 	return e.typ == "Application" && !e.noDisplay && !e.hidden && e.exec != ""
 }
 
-// parseDesktopFile lê as chaves relevantes da seção [Desktop Entry].
+// parseDesktopFile reads the relevant keys of the [Desktop Entry] section.
 func parseDesktopFile(path string) (desktopEntry, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -265,18 +265,18 @@ func parseDesktopFile(path string) (desktopEntry, error) {
 	return e, sc.Err()
 }
 
-// ProcessFromExec deduz o nome de processo a bloquear a partir de uma linha
-// Exec= de um .desktop.
+// ProcessFromExec infers the process name to block from a .desktop Exec=
+// line.
 //
 //	"/usr/bin/discord %U"                          → "discord"
 //	"env BAMF=1 /opt/foo/Foo --x"                  → "Foo"
 //	"/usr/bin/flatpak run --branch=stable com.x.Y" → "com.x.Y"
 //
-// Para Flatpak usamos o ID do app: ele aparece na linha de comando do bwrap
-// que isola o app, e matar o bwrap encerra todo o sandbox.
+// For Flatpak we use the app ID: it appears on the command line of the bwrap
+// process that sandboxes the app, and killing bwrap ends the whole sandbox.
 func ProcessFromExec(exec string) string {
 	args := splitExec(exec)
-	// Remove "env" e atribuições VAR=valor.
+	// Strip "env" and VAR=value assignments.
 	for len(args) > 0 {
 		a := args[0]
 		if filepath.Base(a) == "env" || (strings.Contains(a, "=") && !strings.HasPrefix(a, "/") && !strings.HasPrefix(a, "-")) {
@@ -303,13 +303,13 @@ func ProcessFromExec(exec string) string {
 		}
 		return ""
 	case "sh", "bash", "zsh", "dash":
-		return "" // scripts de shell: não dá para inferir com segurança
+		return "" // shell scripts: can't be inferred reliably
 	}
 	return base
 }
 
-// splitExec divide uma linha Exec= respeitando aspas e removendo os códigos
-// de campo (%f, %U, ...), conforme a Desktop Entry Specification.
+// splitExec splits an Exec= line, honoring quotes and dropping field codes
+// (%f, %U, ...), per the Desktop Entry Specification.
 func splitExec(exec string) []string {
 	var args []string
 	var cur strings.Builder

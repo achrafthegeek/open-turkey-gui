@@ -6,7 +6,7 @@
   let newName = $state("");
   let creating = $state(false);
 
-  // Ativos primeiro, depois por nome.
+  // Active first, then by name.
   const blocks = $derived(
     [...(ui.status?.blocks ?? [])].sort(
       (a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name),

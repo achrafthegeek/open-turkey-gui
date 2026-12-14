@@ -1,14 +1,14 @@
-// Package daemon implementa o serviço em segundo plano do Open Turkey.
+// Package daemon implements Open Turkey's background service.
 //
-// O daemon roda como serviço systemd (root) e tem duas responsabilidades:
+// The daemon runs as a systemd service (root) and has two responsibilities:
 //
-//  1. Fiscalização: a cada 5 segundos processa timers e agendamentos e garante
-//     que todas as camadas de bloqueio estejam aplicadas — se alguém editar o
-//     /etc/hosts ou limpar o iptables, ele reaplica. Também mata processos de
-//     apps bloqueados a cada ciclo.
-//  2. API: atende a GUI via HTTP/JSON num socket Unix (ver internal/api).
+//  1. Enforcement: every 5 seconds it processes timers and schedules and makes
+//     sure every blocking layer is in place — if someone edits /etc/hosts or
+//     flushes iptables, it reapplies them. It also kills blocked apps'
+//     processes on every cycle.
+//  2. API: serves the GUI over HTTP/JSON on a Unix socket (see internal/api).
 //
-// SIGTERM/SIGINT encerram de forma limpa (graceful shutdown).
+// SIGTERM/SIGINT trigger a graceful shutdown.
 package daemon
 
 import (
@@ -26,20 +26,20 @@ import (
 	"github.com/brunodcdo/open-turkey/pkg/client"
 )
 
-// Interval é o intervalo entre ciclos de fiscalização.
+// Interval is the time between enforcement cycles.
 const Interval = 5 * time.Second
 
-// Options configura o daemon. Os valores zero correspondem à execução normal
-// (via systemd, como root).
+// Options configures the daemon. Zero values correspond to normal operation
+// (via systemd, as root).
 type Options struct {
-	// DBPath sobrescreve o caminho do banco (padrão: db.DefaultDBPath).
+	// DBPath overrides the database path (default: db.DefaultDBPath).
 	DBPath string
-	// DryRun não toca no sistema (hosts, iptables, navegadores, processos):
-	// só registra no log o que seria aplicado. Útil para desenvolver a GUI.
+	// DryRun leaves the system untouched (hosts, iptables, browsers,
+	// processes) and only logs what would be applied. Useful for GUI development.
 	DryRun bool
 }
 
-// Run inicia o daemon e bloqueia até receber SIGTERM/SIGINT.
+// Run starts the daemon and blocks until it receives SIGTERM/SIGINT.
 func Run(opts Options) error {
 	dbPath := opts.DBPath
 	if dbPath == "" {
@@ -56,7 +56,7 @@ func Run(opts Options) error {
 
 	var enf core.Enforcer = core.SystemEnforcer{}
 	if opts.DryRun {
-		log.Println("daemon: modo --dry-run: nenhuma camada de bloqueio será alterada")
+		log.Println("daemon: --dry-run mode: no blocking layer will be changed")
 		enf = &core.LogEnforcer{}
 	}
 	svc := core.New(database, enf)
@@ -64,17 +64,17 @@ func Run(opts Options) error {
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGTERM, syscall.SIGINT)
 
-	// A API é um extra: se o socket não puder ser criado, a fiscalização
-	// continua mesmo assim (só a GUI fica indisponível).
+	// The API is an extra: if the socket cannot be created, enforcement keeps
+	// running anyway (only the GUI becomes unavailable).
 	srv := api.New(svc)
 	socket := client.SocketPath()
 	if ln, err := api.Listen(socket); err != nil {
-		log.Printf("daemon: API indisponível: %v", err)
+		log.Printf("daemon: API unavailable: %v", err)
 	} else {
-		log.Printf("daemon: API escutando em %s", socket)
+		log.Printf("daemon: API listening on %s", socket)
 		go func() {
 			if err := srv.Serve(ln); err != nil {
-				log.Printf("daemon: erro na API: %v", err)
+				log.Printf("daemon: API error: %v", err)
 			}
 		}()
 		defer os.Remove(socket)
@@ -83,7 +83,7 @@ func Run(opts Options) error {
 	ticker := time.NewTicker(Interval)
 	defer ticker.Stop()
 
-	log.Println("daemon: iniciando loop de fiscalização do Open Turkey")
+	log.Println("daemon: starting Open Turkey enforcement loop")
 	enforce(svc)
 
 	for {
@@ -91,7 +91,7 @@ func Run(opts Options) error {
 		case <-ticker.C:
 			enforce(svc)
 		case sig := <-sigChan:
-			log.Printf("daemon: sinal recebido (%v), encerrando graciosamente...", sig)
+			log.Printf("daemon: received signal (%v), shutting down gracefully...", sig)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			srv.Shutdown(ctx)
 			cancel()
@@ -100,14 +100,14 @@ func Run(opts Options) error {
 	}
 }
 
-// enforce executa um ciclo. Erros são logados, nunca interrompem o daemon —
-// resiliência é prioridade.
+// enforce runs one cycle. Errors are logged and never stop the daemon —
+// resilience comes first.
 func enforce(svc *core.Service) {
 	events, err := svc.Enforce()
 	for _, e := range events {
 		log.Printf("daemon: %s", e)
 	}
 	if err != nil {
-		log.Printf("daemon: erro no ciclo de fiscalização: %v", err)
+		log.Printf("daemon: enforcement cycle error: %v", err)
 	}
 }

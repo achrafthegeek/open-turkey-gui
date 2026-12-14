@@ -1,71 +1,69 @@
 // =============================================================================
-// Pacote blocker — Módulo de políticas de navegador do Open Turkey
+// Package blocker — Open Turkey browser policy module
 // =============================================================================
 //
-// Este arquivo implementa o bloqueio de sites usando "políticas de empresa"
-// (enterprise policies) dos navegadores Firefox e Chromium/Chrome.
+// This file implements site blocking using the "enterprise policies" of the
+// Firefox and Chromium/Chrome browsers.
 //
-// O QUE SÃO POLÍTICAS DE NAVEGADOR?
-// ----------------------------------
-// Navegadores como Firefox e Chrome foram feitos para serem usados em empresas
-// grandes, onde o administrador de TI precisa controlar o que os funcionários
-// podem ou não fazer. Para isso, eles suportam "políticas" — arquivos JSON
-// que ficam em diretórios do sistema e que o navegador lê automaticamente.
+// WHAT ARE BROWSER POLICIES?
+// --------------------------
+// Browsers like Firefox and Chrome are built to be deployed in large companies,
+// where IT administrators need to control what employees can and cannot do. To
+// support that, they read "policies" — JSON files that live in system
+// directories and are picked up by the browser automatically.
 //
-// Essas políticas permitem, por exemplo:
-//   - Bloquear o acesso a determinados sites (o que nos interessa!)
-//   - Desativar a instalação de extensões
-//   - Forçar configurações de proxy
-//   - Desativar o modo de navegação anônima
+// Among other things, these policies can:
+//   - Block access to specific sites (what we care about!)
+//   - Disable extension installation
+//   - Force proxy settings
+//   - Disable private/incognito browsing
 //
-// POR QUE ISSO É TÃO EFICAZ?
-// ---------------------------
-// Diferente de extensões ou configurações do navegador, as políticas são
-// aplicadas pelo SISTEMA OPERACIONAL. O usuário NÃO consegue desativá-las
-// de dentro do navegador. Não importa se ele vai nas configurações, usa
-// modo anônimo, ou tenta qualquer truque — as políticas são lei.
-//
-// Para remover uma política, é necessário ter acesso root ao sistema e
-// editar/excluir o arquivo JSON. No contexto do Open Turkey, isso significa
-// que o bloqueio só pode ser removido pelo daemon do programa (que roda
-// como root), não pelo usuário tentando burlar.
-//
-// COMO FUNCIONA NA PRÁTICA?
+// WHY IS THIS SO EFFECTIVE?
 // -------------------------
-// 1. Criamos arquivos JSON nos diretórios de políticas do sistema
-// 2. O navegador detecta esses arquivos automaticamente (na inicialização
-//    E durante a operação — não precisa nem reiniciar!)
-// 3. A política "WebsiteFilter" (Firefox) ou "URLBlocklist" (Chromium)
-//    bloqueia os padrões de URL que especificamos
-// 4. O navegador mostra uma página de erro dizendo que o site foi bloqueado
-//    pela política da organização
+// Unlike extensions or browser settings, policies are enforced from the
+// OPERATING SYSTEM. The user CANNOT disable them from inside the browser. It
+// doesn't matter whether they open the settings, use private mode, or try any
+// other trick — policies are law.
 //
-// NENHUMA EXTENSÃO É NECESSÁRIA!
-// ------------------------------
-// Muitos bloqueadores de sites dependem de extensões do navegador, que o
-// usuário pode simplesmente desativar. Aqui usamos um mecanismo do próprio
-// sistema operacional — muito mais robusto.
+// Removing a policy requires root access to edit/delete the JSON file. In Open
+// Turkey's case that means the block can only be lifted by the program's daemon
+// (which runs as root), not by a user trying to get around it.
 //
-// DIFERENÇAS ENTRE FIREFOX E CHROMIUM:
-// ------------------------------------
+// HOW DOES IT WORK IN PRACTICE?
+// -----------------------------
+//  1. We create JSON files in the system policy directories
+//  2. The browser picks these files up automatically (at startup AND while
+//     running — no restart needed!)
+//  3. The "WebsiteFilter" (Firefox) or "URLBlocklist" (Chromium) policy blocks
+//     the URL patterns we specify
+//  4. The browser shows an error page saying the site was blocked by the
+//     organization's policy
+//
+// NO EXTENSION REQUIRED!
+// ----------------------
+// Many site blockers rely on browser extensions, which the user can simply
+// disable. Here we use an operating-system-level mechanism — far more robust.
+//
+// DIFFERENCES BETWEEN FIREFOX AND CHROMIUM:
+// -----------------------------------------
 // Firefox:
-//   - Arquivo: /etc/firefox/policies/policies.json
-//   - Formato: { "policies": { "WebsiteFilter": { "Block": [...] } } }
-//   - O arquivo é COMPARTILHADO — outras políticas podem existir no mesmo
-//     arquivo. Por isso, precisamos fazer MERGE (juntar) nossas regras com
-//     as existentes, sem apagar nada que não seja nosso.
+//   - File: /etc/firefox/policies/policies.json
+//   - Format: { "policies": { "WebsiteFilter": { "Block": [...] } } }
+//   - The file is SHARED — other policies may live in the same file. So we
+//     have to MERGE our rules with the existing ones without deleting anything
+//     that isn't ours.
 //
 // Chromium/Chrome:
-//   - Arquivo: /etc/chromium/policies/managed/open-turkey.json
-//   - Formato: { "URLBlocklist": [...] }
-//   - O Chromium lê TODOS os arquivos .json dentro do diretório managed/,
-//     então podemos criar um arquivo separado só nosso (open-turkey.json).
-//     Isso é muito mais simples — não precisamos nos preocupar em mergear.
-//   - O Google Chrome usa um diretório diferente:
+//   - File: /etc/chromium/policies/managed/open-turkey.json
+//   - Format: { "URLBlocklist": [...] }
+//   - Chromium reads EVERY .json file in the managed/ directory, so we can
+//     create a separate file of our own (open-turkey.json). That's much
+//     simpler — no merging to worry about.
+//   - Google Chrome uses a different directory:
 //     /etc/opt/chrome/policies/managed/open-turkey.json
-//   - O Brave, também baseado em Chromium, usa um diretório próprio:
+//   - Brave, also Chromium-based, uses its own directory:
 //     /etc/brave/policies/managed/open-turkey.json
-//     (versões antigas liam /etc/chromium/, já coberto pelo arquivo acima).
+//     (older versions read /etc/chromium/, already covered by the file above).
 //
 // =============================================================================
 package blocker
@@ -73,187 +71,186 @@ package blocker
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
-	"net/url"
 	"strings"
 )
 
-// Caminhos dos arquivos de políticas de cada navegador.
+// Policy file paths for each browser.
 //
-// O Firefox usa um único arquivo policies.json compartilhado.
-// O Chromium e o Chrome usam diretórios onde cada arquivo .json é uma política
-// separada — por isso criamos "open-turkey.json", um arquivo exclusivo nosso.
+// Firefox uses a single shared policies.json file.
+// Chromium and Chrome use directories where each .json file is a separate
+// policy — which is why we create "open-turkey.json", a file of our own.
 const (
-	// firefoxPolicyPath é o arquivo de políticas do Firefox.
-	// O Firefox procura esse arquivo automaticamente ao iniciar.
-	// Se o arquivo não existe, o Firefox simplesmente ignora e continua
-	// sem políticas — então não quebramos nada ao criar/remover esse arquivo.
+	// firefoxPolicyPath is the Firefox policy file.
+	// Firefox looks for this file automatically at startup. If it doesn't
+	// exist, Firefox just carries on without policies — so creating/removing
+	// this file breaks nothing.
 	firefoxPolicyPath = "/etc/firefox/policies/policies.json"
 
-	// chromiumPolicyPath é o arquivo de políticas do Chromium.
-	// O Chromium lê todos os .json dentro de /etc/chromium/policies/managed/,
-	// então nosso arquivo convive pacificamente com outros que possam existir.
+	// chromiumPolicyPath is the Chromium policy file.
+	// Chromium reads every .json in /etc/chromium/policies/managed/, so our
+	// file coexists peacefully with any others that may be there.
 	chromiumPolicyPath = "/etc/chromium/policies/managed/open-turkey.json"
 
-	// chromePolicyPath é o arquivo de políticas do Google Chrome.
-	// O Chrome usa um diretório diferente do Chromium, mesmo sendo baseado
-	// no mesmo código. Isso acontece porque a instalação do Chrome coloca
-	// seus arquivos em /etc/opt/chrome/ em vez de /etc/chromium/.
+	// chromePolicyPath is the Google Chrome policy file.
+	// Chrome uses a different directory from Chromium despite sharing the same
+	// codebase, because the Chrome package installs its files under
+	// /etc/opt/chrome/ instead of /etc/chromium/.
 	chromePolicyPath = "/etc/opt/chrome/policies/managed/open-turkey.json"
 
-	// bravePolicyPath é o arquivo de políticas do Brave.
-	// O Brave é baseado em Chromium e usa o mesmo formato (URLBlocklist), mas
-	// migrou para um diretório próprio em /etc/brave/. Versões antigas do Brave
-	// liam /etc/chromium/policies/managed/, que já é coberto pelo arquivo do
-	// Chromium acima — por isso basta acrescentar este caminho.
+	// bravePolicyPath is the Brave policy file.
+	// Brave is Chromium-based and uses the same format (URLBlocklist), but moved
+	// to its own directory under /etc/brave/. Older Brave versions read
+	// /etc/chromium/policies/managed/, which is already covered by the Chromium
+	// file above — so adding this path is enough.
 	bravePolicyPath = "/etc/brave/policies/managed/open-turkey.json"
 )
 
 // =============================================================================
-// Funções públicas — a interface que o resto do Open Turkey usa
+// Public functions — the interface used by the rest of Open Turkey
 // =============================================================================
 
-// ApplyBrowserPolicies cria as políticas de bloqueio para todos os navegadores.
+// ApplyBrowserPolicies creates the blocking policies for every browser.
 //
-// ATENÇÃO — Firefox e Chromium usam formatos de padrão DIFERENTES, e tratá-los
-// como iguais já causou bug em produção (subdomínios como folha.uol.com.br
-// passavam pelo Brave/Chrome). Por isso geramos DOIS conjuntos:
+// WARNING — Firefox and Chromium use DIFFERENT pattern formats, and treating
+// them as the same has already caused a production bug (subdomains like
+// folha.uol.com.br got through Brave/Chrome). That's why we generate TWO sets:
 //
-//   - Firefox (WebsiteFilter): match-patterns no estilo "*://*.dominio.com/*".
-//     O asterisco no protocolo cobre http/https, o "*." cobre subdomínios e o
-//     "/*" cobre qualquer caminho. Ver gerarPadroesFirefox.
+//   - Firefox (WebsiteFilter): match patterns in the "*://*.domain.com/*" style.
+//     The asterisk in the scheme covers http/https, "*." covers subdomains and
+//     "/*" covers any path. See firefoxPatterns.
 //
-//   - Chromium/Chrome/Brave (URLBlocklist): o formato é
-//     "[scheme://][.]host[:port][/path][@query]" e NÃO aceita curingas como
-//     "*://*.host/*" — filtros malformados são descartados em silêncio. Aqui um
-//     filtro simples "dominio.com" já casa o domínio raiz E todos os subdomínios
-//     E todos os caminhos. Ver gerarFiltrosChromium.
+//   - Chromium/Chrome/Brave (URLBlocklist): the format is
+//     "[scheme://][.]host[:port][/path][@query]" and does NOT accept wildcards
+//     like "*://*.host/*" — malformed filters are silently dropped. Here a plain
+//     "domain.com" filter already matches the root domain AND all subdomains
+//     AND all paths. See chromiumFilters.
 //     Ref.: https://www.chromium.org/administrators/url-blocklist-filter-format/
 func ApplyBrowserPolicies(domains []string) error {
-	// Passo 1: Montar os padrões/filtros — um conjunto por formato.
-	padroesFirefox := gerarPadroesFirefox(domains)
-	filtrosChromium := gerarFiltrosChromium(domains)
+	// Step 1: Build the patterns/filters — one set per format.
+	ffPatterns := firefoxPatterns(domains)
+	crFilters := chromiumFilters(domains)
 
-	// Passo 2: Aplicar a política do Firefox.
-	// O Firefox usa um formato próprio com "WebsiteFilter" dentro de "policies".
-	// Como o arquivo pode já existir com outras políticas, fazemos merge.
-	if err := aplicarPoliticaFirefox(padroesFirefox); err != nil {
-		return fmt.Errorf("erro ao aplicar política do Firefox: %w", err)
+	// Step 2: Apply the Firefox policy.
+	// Firefox uses its own format with "WebsiteFilter" inside "policies".
+	// Since the file may already exist with other policies, we merge.
+	if err := applyFirefoxPolicy(ffPatterns); err != nil {
+		return fmt.Errorf("failed to apply Firefox policy: %w", err)
 	}
 
-	// Passo 3: Aplicar a política do Chromium.
-	// O Chromium usa "URLBlocklist" e aceita arquivos separados por política.
-	if err := aplicarPoliticaChromium(chromiumPolicyPath, filtrosChromium); err != nil {
-		return fmt.Errorf("erro ao aplicar política do Chromium: %w", err)
+	// Step 3: Apply the Chromium policy.
+	// Chromium uses "URLBlocklist" and accepts one file per policy.
+	if err := applyChromiumPolicy(chromiumPolicyPath, crFilters); err != nil {
+		return fmt.Errorf("failed to apply Chromium policy: %w", err)
 	}
 
-	// Passo 4: Aplicar a política do Google Chrome.
-	// O Chrome usa o mesmo formato do Chromium, mas em diretório diferente.
-	if err := aplicarPoliticaChromium(chromePolicyPath, filtrosChromium); err != nil {
-		return fmt.Errorf("erro ao aplicar política do Google Chrome: %w", err)
+	// Step 4: Apply the Google Chrome policy.
+	// Chrome uses the same format as Chromium, in a different directory.
+	if err := applyChromiumPolicy(chromePolicyPath, crFilters); err != nil {
+		return fmt.Errorf("failed to apply Google Chrome policy: %w", err)
 	}
 
-	// Passo 5: Aplicar a política do Brave.
-	// O Brave também usa o formato do Chromium, em /etc/brave/.
-	if err := aplicarPoliticaChromium(bravePolicyPath, filtrosChromium); err != nil {
-		return fmt.Errorf("erro ao aplicar política do Brave: %w", err)
+	// Step 5: Apply the Brave policy.
+	// Brave also uses the Chromium format, under /etc/brave/.
+	if err := applyChromiumPolicy(bravePolicyPath, crFilters); err != nil {
+		return fmt.Errorf("failed to apply Brave policy: %w", err)
 	}
 
 	return nil
 }
 
-// RemoveBrowserPolicies remove as políticas de bloqueio de todos os navegadores.
+// RemoveBrowserPolicies removes the blocking policies from every browser.
 //
-// A estratégia de remoção é diferente para cada navegador:
+// The removal strategy differs per browser:
 //
-// Firefox: O arquivo policies.json pode conter OUTRAS políticas além da nossa.
-// Por isso, NÃO podemos simplesmente deletar o arquivo. Em vez disso:
-//   - Se o arquivo só tem a nossa política WebsiteFilter: deletamos o arquivo
-//   - Se tem outras políticas além da nossa: removemos só o WebsiteFilter
+// Firefox: policies.json may contain OTHER policies besides ours, so we can NOT
+// just delete the file. Instead:
+//   - If the file only holds our WebsiteFilter policy: delete the file
+//   - If it has other policies too: remove only WebsiteFilter
 //
-// Chromium/Chrome: Como usamos um arquivo separado (open-turkey.json),
-// basta deletá-lo. Outros arquivos de política no mesmo diretório não são
-// afetados.
+// Chromium/Chrome: since we use a separate file (open-turkey.json), deleting it
+// is enough. Other policy files in the same directory are unaffected.
 func RemoveBrowserPolicies() error {
-	// Passo 1: Remover a política do Firefox (com cuidado de não apagar
-	// outras políticas que possam existir no mesmo arquivo).
-	if err := removerPoliticaFirefox(); err != nil {
-		return fmt.Errorf("erro ao remover política do Firefox: %w", err)
+	// Step 1: Remove the Firefox policy (careful not to delete other policies
+	// that may live in the same file).
+	if err := removeFirefoxPolicy(); err != nil {
+		return fmt.Errorf("failed to remove Firefox policy: %w", err)
 	}
 
-	// Passo 2: Remover a política do Chromium.
-	// Simplesmente deletamos nosso arquivo. Se não existe, tudo bem.
-	if err := removerArquivoPolitica(chromiumPolicyPath); err != nil {
-		return fmt.Errorf("erro ao remover política do Chromium: %w", err)
+	// Step 2: Remove the Chromium policy.
+	// We simply delete our file. If it doesn't exist, that's fine.
+	if err := removePolicyFile(chromiumPolicyPath); err != nil {
+		return fmt.Errorf("failed to remove Chromium policy: %w", err)
 	}
 
-	// Passo 3: Remover a política do Google Chrome.
-	if err := removerArquivoPolitica(chromePolicyPath); err != nil {
-		return fmt.Errorf("erro ao remover política do Google Chrome: %w", err)
+	// Step 3: Remove the Google Chrome policy.
+	if err := removePolicyFile(chromePolicyPath); err != nil {
+		return fmt.Errorf("failed to remove Google Chrome policy: %w", err)
 	}
 
-	// Passo 4: Remover a política do Brave.
-	if err := removerArquivoPolitica(bravePolicyPath); err != nil {
-		return fmt.Errorf("erro ao remover política do Brave: %w", err)
+	// Step 4: Remove the Brave policy.
+	if err := removePolicyFile(bravePolicyPath); err != nil {
+		return fmt.Errorf("failed to remove Brave policy: %w", err)
 	}
 
 	return nil
 }
 
-// IsBrowserPoliciesApplied verifica se as políticas de bloqueio estão ativas
-// para TODOS os navegadores que possuem diretório de políticas no sistema.
+// IsBrowserPoliciesApplied reports whether the blocking policies are active for
+// EVERY browser that has a policy directory on the system.
 //
-// A verificação é rigorosa: retorna true SOMENTE se todos os domínios
-// esperados estão presentes em TODOS os arquivos de política aplicáveis.
-// Se algum navegador instalado não tiver a política correta, retorna false.
+// The check is strict: it returns true ONLY if all expected domains are present
+// in ALL applicable policy files. If any installed browser lacks the correct
+// policy, it returns false.
 //
-// Isso é importante para detectar se alguém editou manualmente os arquivos
-// de política tentando burlar o bloqueio.
+// This matters for detecting someone manually editing the policy files to get
+// around the block.
 func IsBrowserPoliciesApplied(domains []string) bool {
-	// Montamos os padrões/filtros esperados — um conjunto por formato, igual
-	// ao que ApplyBrowserPolicies grava. Conferir o Chromium contra o formato
-	// do Firefox (ou vice-versa) faria o daemon achar que a política está
-	// sempre divergente e reaplicá-la a cada 5s sem necessidade.
-	padroesFirefox := gerarPadroesFirefox(domains)
-	filtrosChromium := gerarFiltrosChromium(domains)
+	// Build the expected patterns/filters — one set per format, exactly as
+	// ApplyBrowserPolicies writes them. Checking Chromium against the Firefox
+	// format (or vice versa) would make the daemon think the policy always
+	// diverges and needlessly reapply it every 5s.
+	ffPatterns := firefoxPatterns(domains)
+	crFilters := chromiumFilters(domains)
 
-	if len(padroesFirefox) == 0 || len(filtrosChromium) == 0 {
+	if len(ffPatterns) == 0 || len(crFilters) == 0 {
 		return false
 	}
 
-	// Verificação do Firefox:
-	// Só verificamos se o diretório de políticas do Firefox existe,
-	// o que indica que o Firefox está instalado no sistema.
-	dirFirefox := filepath.Dir(firefoxPolicyPath)
-	if diretorioExiste(dirFirefox) {
-		if !verificarPoliticaFirefox(padroesFirefox) {
+	// Firefox check:
+	// Only check if the Firefox policy directory exists, which indicates
+	// Firefox is installed on the system.
+	firefoxDir := filepath.Dir(firefoxPolicyPath)
+	if dirExists(firefoxDir) {
+		if !checkFirefoxPolicy(ffPatterns) {
 			return false
 		}
 	}
 
-	// Verificação do Chromium:
-	// Mesmo raciocínio — só verificamos se o diretório pai existe.
-	dirChromium := filepath.Dir(chromiumPolicyPath)
-	if diretorioExiste(dirChromium) {
-		if !verificarPoliticaChromium(chromiumPolicyPath, filtrosChromium) {
+	// Chromium check:
+	// Same reasoning — only check if the parent directory exists.
+	chromiumDir := filepath.Dir(chromiumPolicyPath)
+	if dirExists(chromiumDir) {
+		if !checkChromiumPolicy(chromiumPolicyPath, crFilters) {
 			return false
 		}
 	}
 
-	// Verificação do Google Chrome:
-	dirChrome := filepath.Dir(chromePolicyPath)
-	if diretorioExiste(dirChrome) {
-		if !verificarPoliticaChromium(chromePolicyPath, filtrosChromium) {
+	// Google Chrome check:
+	chromeDir := filepath.Dir(chromePolicyPath)
+	if dirExists(chromeDir) {
+		if !checkChromiumPolicy(chromePolicyPath, crFilters) {
 			return false
 		}
 	}
 
-	// Verificação do Brave:
-	dirBrave := filepath.Dir(bravePolicyPath)
-	if diretorioExiste(dirBrave) {
-		if !verificarPoliticaChromium(bravePolicyPath, filtrosChromium) {
+	// Brave check:
+	braveDir := filepath.Dir(bravePolicyPath)
+	if dirExists(braveDir) {
+		if !checkChromiumPolicy(bravePolicyPath, crFilters) {
 			return false
 		}
 	}
@@ -262,106 +259,111 @@ func IsBrowserPoliciesApplied(domains []string) bool {
 }
 
 // =============================================================================
-// Funções auxiliares — geração de padrões de URL
+// Helpers — URL pattern generation
 // =============================================================================
 
-// removerPrefixoWWW remove o "www." inicial de um host, mas só quando sobra um
-// domínio com pelo menos dois rótulos. Sem essa guarda, um host de rótulo único
-// como "www.com" (domínio registrável real) viraria "com" — e o filtro bare do
-// Chromium / o curinga "*://*.com/*" do Firefox passariam a casar TODO o ".com".
-func removerPrefixoWWW(host string) string {
-	semWWW := strings.TrimPrefix(host, "www.")
-	if strings.Contains(semWWW, ".") {
-		return semWWW
+// stripWWWPrefix removes a leading "www." from a host, but only when what's left
+// is a domain with at least two labels. Without this guard, a single-label host
+// like "www.com" (a real registrable domain) would become "com" — and the bare
+// Chromium filter / Firefox wildcard "*://*.com/*" would then match ALL of
+// ".com".
+func stripWWWPrefix(host string) string {
+	withoutWWW := strings.TrimPrefix(host, "www.")
+	if strings.Contains(withoutWWW, ".") {
+		return withoutWWW
 	}
 	return host
 }
 
-// gerarPadroesFirefox converte domínios em match-patterns para a política
-// WebsiteFilter do Firefox.
+// firefoxPatterns converts domains into match patterns for Firefox's
+// WebsiteFilter policy.
 //
-// Para cada domínio, gera dois padrões:
-//   - *://*.dominio.com/*  → subdomínios (www, m, app, etc.)
-//   - *://dominio.com/*    → domínio raiz
+// For each domain it generates two patterns:
+//   - *://*.domain.com/*  → subdomains (www, m, app, etc.)
+//   - *://domain.com/*    → root domain
 //
-// O formato *://.../* é o esperado pelo WebsiteFilter do Firefox:
-//   - *://  → qualquer protocolo (http, https, etc.)
-//   - *.    → qualquer subdomínio
-//   - /*    → qualquer caminho dentro do site
+// The *://.../* format is what Firefox's WebsiteFilter expects:
+//   - *://  → any scheme (http, https, etc.)
+//   - *.    → any subdomain
+//   - /*    → any path within the site
 //
-// IMPORTANTE: esse formato NÃO vale para o URLBlocklist do Chromium/Chrome/Brave
-// (que descarta esses curingas) — para essa família, use gerarFiltrosChromium.
-func gerarPadroesFirefox(domains []string) []string {
-	conjunto := make(map[string]bool)
+// IMPORTANT: this format does NOT work for the Chromium/Chrome/Brave
+// URLBlocklist (which drops these wildcards) — for that family, use
+// chromiumFilters.
+func firefoxPatterns(domains []string) []string {
+	set := make(map[string]bool)
 
-	for _, dominio := range domains {
-		host := NormalizarDominio(dominio)
+	for _, domain := range domains {
+		host := NormalizeDomain(domain)
 		if host == "" {
 			continue
 		}
 
-		// Padrão 1: bloqueia o host exato (ex: *://facebook.com/*)
-		conjunto[fmt.Sprintf("*://%s/*", host)] = true
+		// Pattern 1: block the exact host (e.g. *://facebook.com/*).
+		set[fmt.Sprintf("*://%s/*", host)] = true
 
-		// Padrão 2: bloqueia subdomínios. Se o host começa com "www.",
-		// geramos o wildcard em cima do host sem www (evita "*.www.*").
-		base := removerPrefixoWWW(host)
-		conjunto[fmt.Sprintf("*://*.%s/*", base)] = true
+		// Pattern 2: block subdomains. If the host starts with "www.", build
+		// the wildcard on the host without www (avoids "*.www.*").
+		base := stripWWWPrefix(host)
+		set[fmt.Sprintf("*://*.%s/*", base)] = true
 	}
 
-	padroes := make([]string, 0, len(conjunto))
-	for p := range conjunto {
-		padroes = append(padroes, p)
+	patterns := make([]string, 0, len(set))
+	for p := range set {
+		patterns = append(patterns, p)
 	}
-	sort.Strings(padroes)
-	return padroes
+	sort.Strings(patterns)
+	return patterns
 }
 
-// gerarFiltrosChromium converte domínios em filtros do formato URLBlocklist,
-// usado por Chromium, Google Chrome e Brave.
+// chromiumFilters converts domains into URLBlocklist-format filters, used by
+// Chromium, Google Chrome and Brave.
 //
-// O URLBlocklist NÃO usa match-pattern como o Firefox. O formato é
-// "[scheme://][.]host[:port][/path][@query]" e um filtro simples como
-// "uol.com.br" já casa o domínio raiz E todos os subdomínios (www, m,
-// folha, ...) E todos os caminhos. Curingas como "*://*.host/*" são INVÁLIDOS
-// e o navegador os descarta em silêncio — foi esse o bug que deixava
-// subdomínios (ex.: folha.uol.com.br) passarem mesmo com uol.com.br bloqueado.
+// URLBlocklist does NOT use match patterns like Firefox. The format is
+// "[scheme://][.]host[:port][/path][@query]" and a plain filter such as
+// "uol.com.br" already matches the root domain AND all subdomains (www, m,
+// folha, ...) AND all paths. Wildcards like "*://*.host/*" are INVALID and the
+// browser silently drops them — that was the bug that let subdomains (e.g.
+// folha.uol.com.br) through even with uol.com.br blocked.
 // Ref.: https://www.chromium.org/administrators/url-blocklist-filter-format/
 //
-// Por isso geramos UM filtro por domínio, sempre o host-base: removemos um
-// eventual prefixo "www." porque o filtro bare já cobre raiz e subdomínios,
-// e um "." inicial restringiria justamente o que queremos pegar.
-func gerarFiltrosChromium(domains []string) []string {
-	conjunto := make(map[string]bool)
+// So we generate ONE filter per domain, always the base host: we strip any
+// "www." prefix because the bare filter already covers root and subdomains,
+// and a leading "." would restrict exactly what we want to catch.
+func chromiumFilters(domains []string) []string {
+	set := make(map[string]bool)
 
-	for _, dominio := range domains {
-		host := NormalizarDominio(dominio)
+	for _, domain := range domains {
+		host := NormalizeDomain(domain)
 		if host == "" {
 			continue
 		}
 
-		// O filtro bare "dominio.com" já cobre "www.dominio.com" e demais
-		// subdomínios, então normalizamos removendo o "www." da entrada.
-		host = removerPrefixoWWW(host)
+		// The bare filter "domain.com" already covers "www.domain.com" and
+		// other subdomains, so we normalize by stripping "www." from the input.
+		host = stripWWWPrefix(host)
 
-		conjunto[host] = true
+		set[host] = true
 	}
 
-	filtros := make([]string, 0, len(conjunto))
-	for f := range conjunto {
-		filtros = append(filtros, f)
+	filters := make([]string, 0, len(set))
+	for f := range set {
+		filters = append(filters, f)
 	}
-	sort.Strings(filtros)
-	return filtros
+	sort.Strings(filters)
+	return filters
 }
 
-func NormalizarDominio(entrada string) string {
-	s := strings.TrimSpace(strings.ToLower(entrada))
+// NormalizeDomain reduces a user-supplied entry (bare domain, URL, host:port,
+// with stray whitespace or a trailing dot) to a lowercase host name. It returns
+// "" if nothing usable is left.
+func NormalizeDomain(input string) string {
+	s := strings.TrimSpace(strings.ToLower(input))
 	if s == "" {
 		return ""
 	}
 
-	// Se for uma URL completa, extraímos o host.
+	// If it's a full URL, extract the host.
 	if strings.Contains(s, "://") {
 		u, err := url.Parse(s)
 		if err == nil && u != nil && u.Host != "" {
@@ -369,12 +371,12 @@ func NormalizarDominio(entrada string) string {
 		}
 	}
 
-	// Remove qualquer caminho (ex: "example.com/foo").
+	// Strip any path (e.g. "example.com/foo").
 	if i := strings.IndexByte(s, '/'); i >= 0 {
 		s = s[:i]
 	}
 
-	// Remove porta (ex: "example.com:443").
+	// Strip the port (e.g. "example.com:443").
 	if i := strings.LastIndexByte(s, ':'); i >= 0 && !strings.Contains(s, "]") {
 		s = s[:i]
 	}
@@ -388,12 +390,12 @@ func NormalizarDominio(entrada string) string {
 }
 
 // =============================================================================
-// Funções auxiliares — Firefox
+// Helpers — Firefox
 // =============================================================================
 
-// aplicarPoliticaFirefox cria ou atualiza o arquivo de políticas do Firefox.
+// applyFirefoxPolicy creates or updates the Firefox policy file.
 //
-// O arquivo policies.json do Firefox tem uma estrutura aninhada:
+// Firefox's policies.json has a nested structure:
 //
 //	{
 //	    "policies": {
@@ -403,149 +405,149 @@ func NormalizarDominio(entrada string) string {
 //	                "*://facebook.com/*"
 //	            ]
 //	        },
-//	        ... (outras políticas podem existir aqui)
+//	        ... (other policies may live here)
 //	    }
 //	}
 //
-// Se o arquivo já existe, precisamos fazer MERGE: ler o JSON existente,
-// adicionar nossos padrões ao array "Block" (sem duplicar), e gravar de volta.
-// Se o arquivo não existe, criamos do zero.
-func aplicarPoliticaFirefox(padroes []string) error {
-	// Passo 1: Criar o diretório de políticas se não existir.
-	// os.MkdirAll cria todos os diretórios no caminho, similar ao "mkdir -p"
-	// no terminal. Se já existem, não faz nada (idempotente).
-	// Permissão 0755: dono pode tudo (7), grupo e outros podem ler e entrar (5).
+// If the file already exists we read the existing JSON, preserve every other
+// policy and replace the "Block" array with our patterns. If it doesn't exist,
+// we create it from scratch.
+func applyFirefoxPolicy(patterns []string) error {
+	// Step 1: Create the policy directory if needed.
+	// os.MkdirAll creates every directory in the path, like "mkdir -p". If
+	// they already exist it does nothing (idempotent).
+	// Permission 0755: owner can do everything (7), group and others can read
+	// and enter (5).
 	dir := filepath.Dir(firefoxPolicyPath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("erro ao criar diretório %s: %w", dir, err)
+		return fmt.Errorf("failed to create directory %s: %w", dir, err)
 	}
 
-	// Passo 2: Tentar ler o arquivo existente.
-	// Se o arquivo já existe, carregamos seu conteúdo para preservar
-	// outras políticas que possam estar configuradas.
-	// Se não existe, começamos com um mapa vazio.
-	politicaRaiz := make(map[string]interface{})
+	// Step 2: Try to read the existing file.
+	// If it exists, load its content to preserve any other configured
+	// policies. Otherwise start with an empty map.
+	root := make(map[string]interface{})
 
-	conteudoExistente, err := os.ReadFile(firefoxPolicyPath)
-	if err == nil && len(conteudoExistente) > 0 {
-		// O arquivo existe e tem conteúdo — vamos decodificar o JSON.
-		// json.Unmarshal converte o JSON (texto) em um mapa Go (estrutura de dados).
-		if err := json.Unmarshal(conteudoExistente, &politicaRaiz); err != nil {
-			// Se o JSON está mal formado, não queremos perder dados.
-			// Mas também precisamos aplicar nossa política. Nesse caso,
-			// logamos o erro e começamos do zero.
-			politicaRaiz = make(map[string]interface{})
+	existing, err := os.ReadFile(firefoxPolicyPath)
+	if err == nil && len(existing) > 0 {
+		// The file exists and has content — decode the JSON.
+		// json.Unmarshal turns the JSON text into a Go map.
+		if err := json.Unmarshal(existing, &root); err != nil {
+			// The JSON is malformed. We'd rather not lose data, but we still
+			// have to apply our policy, so we discard it and start from
+			// scratch.
+			root = make(map[string]interface{})
 		}
 	}
 
-	// Passo 3: Navegar até o nível "policies" no mapa.
-	// Se "policies" não existe ainda, criamos um mapa vazio.
-	policies, ok := politicaRaiz["policies"].(map[string]interface{})
+	// Step 3: Descend into the "policies" level of the map.
+	// If "policies" doesn't exist yet, create an empty map.
+	policies, ok := root["policies"].(map[string]interface{})
 	if !ok {
-		// "policies" não existe ou não é um mapa — criamos do zero.
+		// "policies" is missing or not a map — start from scratch.
 		policies = make(map[string]interface{})
 	}
 
-	// Passo 4: Navegar até "WebsiteFilter" dentro de "policies".
+	// Step 4: Descend into "WebsiteFilter" inside "policies".
 	websiteFilter, ok := policies["WebsiteFilter"].(map[string]interface{})
 	if !ok {
 		websiteFilter = make(map[string]interface{})
 	}
 
-	// Passo 5: Atualizar o array "Block" para refletir EXATAMENTE o estado atual.
-	// Não fazemos merge aqui, pois merge impede remoções (o Firefox continuaria
-	// bloqueando padrões antigos mesmo após o usuário remover um domínio).
-	blocksFinais := make([]string, 0, len(padroes))
-	for _, p := range padroes {
-		blocksFinais = append(blocksFinais, p)
+	// Step 5: Set the "Block" array to reflect EXACTLY the current state.
+	// We don't merge here, since merging would prevent removals (Firefox would
+	// keep blocking old patterns even after the user removes a domain).
+	finalBlocks := make([]string, 0, len(patterns))
+	for _, p := range patterns {
+		finalBlocks = append(finalBlocks, p)
 	}
 
-	// Passo 6: Remontar a estrutura JSON e gravar o arquivo.
-	websiteFilter["Block"] = blocksFinais
+	// Step 6: Reassemble the JSON structure and write the file.
+	websiteFilter["Block"] = finalBlocks
 	policies["WebsiteFilter"] = websiteFilter
-	politicaRaiz["policies"] = policies
+	root["policies"] = policies
 
-	return gravarJSON(firefoxPolicyPath, politicaRaiz)
+	return writeJSON(firefoxPolicyPath, root)
 }
 
-// removerPoliticaFirefox remove a política de bloqueio do Firefox.
+// removeFirefoxPolicy removes the Firefox blocking policy.
 //
-// Temos dois cenários:
-//   - Se o arquivo policies.json SÓ contém nossa política WebsiteFilter:
-//     deletamos o arquivo inteiro (limpeza total).
-//   - Se tem OUTRAS políticas além da nossa: removemos apenas o WebsiteFilter
-//     e gravamos o arquivo de volta com o restante preservado.
+// There are two cases:
+//   - If policies.json ONLY contains our WebsiteFilter policy: delete the
+//     whole file (full cleanup).
+//   - If it has OTHER policies besides ours: remove only WebsiteFilter and
+//     write the file back with the rest preserved.
 //
-// Isso é importante para não apagar configurações que o administrador do
-// sistema possa ter feito independentemente do Open Turkey.
-func removerPoliticaFirefox() error {
-	// Passo 1: Tentar ler o arquivo existente.
-	// Se não existe, não há nada para remover — sucesso!
-	conteudo, err := os.ReadFile(firefoxPolicyPath)
+// This matters so we don't wipe settings the system administrator may have
+// configured independently of Open Turkey.
+func removeFirefoxPolicy() error {
+	// Step 1: Try to read the existing file.
+	// If it doesn't exist, there's nothing to remove — success!
+	content, err := os.ReadFile(firefoxPolicyPath)
 	if err != nil {
-		// Se o erro é "arquivo não encontrado", está tudo bem.
-		// Qualquer outro erro (permissão, etc.) é um problema real.
+		// "File not found" is fine.
+		// Any other error (permissions, etc.) is a real problem.
 		if os.IsNotExist(err) {
 			return nil
 		}
-		return fmt.Errorf("erro ao ler %s: %w", firefoxPolicyPath, err)
+		return fmt.Errorf("failed to read %s: %w", firefoxPolicyPath, err)
 	}
 
-	// Passo 2: Decodificar o JSON existente.
-	var politicaRaiz map[string]interface{}
-	if err := json.Unmarshal(conteudo, &politicaRaiz); err != nil {
-		// JSON mal formado — podemos simplesmente deletar o arquivo,
-		// pois ele não contém dados válidos de qualquer forma.
+	// Step 2: Decode the existing JSON.
+	var root map[string]interface{}
+	if err := json.Unmarshal(content, &root); err != nil {
+		// Malformed JSON — we can just delete the file, since it holds no
+		// valid data anyway.
 		return os.Remove(firefoxPolicyPath)
 	}
 
-	// Passo 3: Verificar se "policies" existe.
-	policies, ok := politicaRaiz["policies"].(map[string]interface{})
+	// Step 3: Check whether "policies" exists.
+	policies, ok := root["policies"].(map[string]interface{})
 	if !ok {
-		// Sem "policies", o arquivo não tem nossas regras. Nada a fazer.
+		// Without "policies", the file has none of our rules. Nothing to do.
 		return nil
 	}
 
-	// Passo 4: Remover o WebsiteFilter.
+	// Step 4: Remove WebsiteFilter.
 	delete(policies, "WebsiteFilter")
 
-	// Passo 5: Decidir se deletamos o arquivo ou gravamos sem WebsiteFilter.
-	// Se "policies" ficou vazio após remover WebsiteFilter, o arquivo
-	// não serve mais para nada — podemos deletar.
+	// Step 5: Decide whether to delete the file or write it without
+	// WebsiteFilter. If "policies" is empty after removing WebsiteFilter, the
+	// file serves no purpose anymore — we can delete it.
 	if len(policies) == 0 {
-		// O arquivo só tinha nossa política — deletamos tudo.
+		// The file only had our policy — delete it.
 		if err := os.Remove(firefoxPolicyPath); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("erro ao remover %s: %w", firefoxPolicyPath, err)
+			return fmt.Errorf("failed to remove %s: %w", firefoxPolicyPath, err)
 		}
 		return nil
 	}
 
-	// Ainda existem outras políticas — gravamos o arquivo sem o WebsiteFilter.
-	politicaRaiz["policies"] = policies
-	return gravarJSON(firefoxPolicyPath, politicaRaiz)
+	// Other policies remain — write the file back without WebsiteFilter.
+	root["policies"] = policies
+	return writeJSON(firefoxPolicyPath, root)
 }
 
-// verificarPoliticaFirefox verifica se o array WebsiteFilter.Block do arquivo
-// de políticas do Firefox contém EXATAMENTE os padrões esperados.
+// checkFirefoxPolicy reports whether the WebsiteFilter.Block array in the
+// Firefox policy file contains EXACTLY the expected patterns.
 //
-// Como ApplyBrowserPolicies sobrescreve o Block por inteiro, o estado correto é
-// igualdade de conjunto: nem padrão faltando, nem padrão a mais. Se houver
-// divergência em qualquer direção (inclusive entrada extra/adulterada), retorna
-// false para o daemon reaplicar.
-func verificarPoliticaFirefox(padroesEsperados []string) bool {
-	// Ler e decodificar o arquivo de políticas.
-	conteudo, err := os.ReadFile(firefoxPolicyPath)
+// Since ApplyBrowserPolicies overwrites Block entirely, the correct state is set
+// equality: no missing patterns and no extra ones. Any divergence in either
+// direction (including extra/tampered entries) returns false so the daemon
+// reapplies.
+func checkFirefoxPolicy(wantPatterns []string) bool {
+	// Read and decode the policy file.
+	content, err := os.ReadFile(firefoxPolicyPath)
 	if err != nil {
 		return false
 	}
 
-	var politicaRaiz map[string]interface{}
-	if err := json.Unmarshal(conteudo, &politicaRaiz); err != nil {
+	var root map[string]interface{}
+	if err := json.Unmarshal(content, &root); err != nil {
 		return false
 	}
 
-	// Navegar até policies → WebsiteFilter → Block.
-	policies, ok := politicaRaiz["policies"].(map[string]interface{})
+	// Descend into policies → WebsiteFilter → Block.
+	policies, ok := root["policies"].(map[string]interface{})
 	if !ok {
 		return false
 	}
@@ -555,20 +557,20 @@ func verificarPoliticaFirefox(padroesEsperados []string) bool {
 		return false
 	}
 
-	blocksExistentes := extrairStringsDeInterface(websiteFilter["Block"])
+	existingBlocks := stringsFromInterface(websiteFilter["Block"])
 
-	return mesmoConjunto(blocksExistentes, padroesEsperados)
+	return sameSet(existingBlocks, wantPatterns)
 }
 
 // =============================================================================
-// Funções auxiliares — Chromium / Google Chrome
+// Helpers — Chromium / Google Chrome
 // =============================================================================
 
-// aplicarPoliticaChromium cria o arquivo de política para Chromium, Chrome
-// ou Brave (mesmo formato URLBlocklist, diretórios diferentes).
+// applyChromiumPolicy creates the policy file for Chromium, Chrome or Brave
+// (same URLBlocklist format, different directories).
 //
-// O formato é mais simples que o Firefox — um filtro bare por domínio, que já
-// cobre raiz, subdomínios e caminhos (ver gerarFiltrosChromium):
+// The format is simpler than Firefox's — one bare filter per domain, which
+// already covers root, subdomains and paths (see chromiumFilters):
 //
 //	{
 //	    "URLBlocklist": [
@@ -576,159 +578,156 @@ func verificarPoliticaFirefox(padroesEsperados []string) bool {
 //	    ]
 //	}
 //
-// Como usamos um arquivo separado (open-turkey.json), não precisamos nos
-// preocupar com merge — simplesmente sobrescrevemos o arquivo.
+// Since we use a separate file (open-turkey.json), there's no merging to worry
+// about — we simply overwrite the file.
 //
-// O parâmetro caminhoArquivo permite reutilizar essa função para Chromium,
-// Chrome e Brave, que usam diretórios diferentes mas o mesmo formato.
-func aplicarPoliticaChromium(caminhoArquivo string, padroes []string) error {
-	// Passo 1: Criar o diretório de políticas se não existir.
-	// Se o diretório pai não existe, provavelmente o navegador não está
-	// instalado. Mesmo assim, criamos o diretório — se o usuário instalar
-	// o navegador depois, a política já estará lá esperando.
-	dir := filepath.Dir(caminhoArquivo)
+// The path parameter lets this function be reused for Chromium, Chrome and
+// Brave, which use different directories but the same format.
+func applyChromiumPolicy(path string, patterns []string) error {
+	// Step 1: Create the policy directory if needed.
+	// If the parent directory doesn't exist, the browser is probably not
+	// installed. We create it anyway — if the user installs the browser later,
+	// the policy will already be waiting.
+	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("erro ao criar diretório %s: %w", dir, err)
+		return fmt.Errorf("failed to create directory %s: %w", dir, err)
 	}
 
-	// Passo 2: Montar a estrutura de política.
-	// O Chromium lê a chave "URLBlocklist" automaticamente — não precisa
-	// de uma estrutura "policies" aninhada como o Firefox.
-	politica := map[string]interface{}{
-		"URLBlocklist": padroes,
+	// Step 2: Build the policy structure.
+	// Chromium reads the "URLBlocklist" key directly — no nested "policies"
+	// structure like Firefox.
+	policy := map[string]interface{}{
+		"URLBlocklist": patterns,
 	}
 
-	return gravarJSON(caminhoArquivo, politica)
+	return writeJSON(path, policy)
 }
 
-// verificarPoliticaChromium verifica se o array URLBlocklist do arquivo de
-// políticas do Chromium/Chrome/Brave contém EXATAMENTE os filtros esperados.
+// checkChromiumPolicy reports whether the URLBlocklist array in a
+// Chromium/Chrome/Brave policy file contains EXACTLY the expected filters.
 //
-// O open-turkey.json é um arquivo exclusivamente nosso, sobrescrito por inteiro
-// a cada ApplyBrowserPolicies. Por isso o estado correto é igualdade de conjunto:
-// qualquer divergência (filtro faltando OU entrada extra/adulterada) retorna
-// false para o daemon reaplicar.
-func verificarPoliticaChromium(caminhoArquivo string, padroesEsperados []string) bool {
-	conteudo, err := os.ReadFile(caminhoArquivo)
+// open-turkey.json is a file of our own, overwritten entirely on every
+// ApplyBrowserPolicies. So the correct state is set equality: any divergence
+// (missing filter OR extra/tampered entry) returns false so the daemon
+// reapplies.
+func checkChromiumPolicy(path string, wantPatterns []string) bool {
+	content, err := os.ReadFile(path)
 	if err != nil {
 		return false
 	}
 
-	var politica map[string]interface{}
-	if err := json.Unmarshal(conteudo, &politica); err != nil {
+	var policy map[string]interface{}
+	if err := json.Unmarshal(content, &policy); err != nil {
 		return false
 	}
 
-	blocksExistentes := extrairStringsDeInterface(politica["URLBlocklist"])
+	existingBlocks := stringsFromInterface(policy["URLBlocklist"])
 
-	return mesmoConjunto(blocksExistentes, padroesEsperados)
+	return sameSet(existingBlocks, wantPatterns)
 }
 
 // =============================================================================
-// Funções auxiliares genéricas
+// Generic helpers
 // =============================================================================
 
-// removerArquivoPolitica deleta um arquivo de política do sistema.
+// removePolicyFile deletes a policy file from the system.
 //
-// Usada para remover os arquivos do Chromium e Chrome, que são exclusivos
-// do Open Turkey (open-turkey.json) e podem ser simplesmente deletados.
+// Used to remove the Chromium/Chrome/Brave files, which belong exclusively to
+// Open Turkey (open-turkey.json) and can simply be deleted.
 //
-// Se o arquivo já não existe, retorna nil (sem erro) — a função é idempotente.
-// "Idempotente" significa que chamar várias vezes tem o mesmo efeito que
-// chamar uma vez. Isso é útil para robustez: se o programa crashar, podemos
-// tentar remover de novo sem problemas.
-func removerArquivoPolitica(caminhoArquivo string) error {
-	err := os.Remove(caminhoArquivo)
+// If the file is already gone it returns nil — the function is idempotent
+// (calling it many times has the same effect as calling it once). That helps
+// robustness: if the program crashes, we can retry the removal safely.
+func removePolicyFile(path string) error {
+	err := os.Remove(path)
 	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("erro ao remover %s: %w", caminhoArquivo, err)
+		return fmt.Errorf("failed to remove %s: %w", path, err)
 	}
 	return nil
 }
 
-// gravarJSON serializa um mapa Go para JSON formatado e grava em um arquivo.
+// writeJSON serializes a Go value to indented JSON and writes it to a file.
 //
-// Usa json.MarshalIndent para gerar um JSON legível, com indentação de 2 espaços.
-// Isso é importante porque:
-//   - Administradores de sistema podem querer inspecionar os arquivos
-//   - JSON minificado (sem espaços) é difícil de ler e debugar
-//   - 2 espaços é a convenção mais comum para arquivos de configuração
+// It uses json.MarshalIndent with a 2-space indent to produce readable JSON:
+//   - System administrators may want to inspect these files
+//   - Minified JSON is hard to read and debug
+//   - 2 spaces is the most common convention for config files
 //
-// Permissão 0644:
-//   - Dono (root): pode ler e escrever (6 = 4+2)
-//   - Grupo: pode apenas ler (4)
-//   - Outros: pode apenas ler (4)
-// Todos os usuários precisam ler o arquivo (o navegador roda como usuário
-// normal, não como root), mas só o root pode modificá-lo.
-func gravarJSON(caminhoArquivo string, dados interface{}) error {
-	// json.MarshalIndent converte a estrutura Go para uma string JSON.
-	// O primeiro argumento vazio ("") é o prefixo de cada linha.
-	// O segundo argumento ("  ") é a indentação — 2 espaços.
-	jsonBytes, err := json.MarshalIndent(dados, "", "  ")
+// Permission 0644:
+//   - Owner (root): read and write (6 = 4+2)
+//   - Group: read only (4)
+//   - Others: read only (4)
+//
+// Every user must be able to read the file (the browser runs as a regular user,
+// not root), but only root may modify it.
+func writeJSON(path string, data interface{}) error {
+	// json.MarshalIndent turns the Go structure into a JSON string.
+	// The first argument ("") is the per-line prefix, the second ("  ") the
+	// indent — 2 spaces.
+	jsonBytes, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
-		return fmt.Errorf("erro ao serializar JSON: %w", err)
+		return fmt.Errorf("failed to serialize JSON: %w", err)
 	}
 
-	// Adicionamos uma quebra de linha no final do arquivo.
-	// Essa é uma convenção Unix: arquivos de texto devem terminar com
-	// newline para que ferramentas como "cat" exibam corretamente.
+	// Add a trailing newline. Unix convention: text files should end with a
+	// newline so tools like "cat" display them correctly.
 	jsonBytes = append(jsonBytes, '\n')
 
-	if err := os.WriteFile(caminhoArquivo, jsonBytes, 0644); err != nil {
-		return fmt.Errorf("erro ao gravar %s: %w", caminhoArquivo, err)
+	if err := os.WriteFile(path, jsonBytes, 0644); err != nil {
+		return fmt.Errorf("failed to write %s: %w", path, err)
 	}
 
 	return nil
 }
 
-// extrairStringsDeInterface converte um valor interface{} (que pode ser
-// um array JSON decodificado) em um slice de strings Go.
+// stringsFromInterface converts an interface{} value (possibly a decoded JSON
+// array) into a Go string slice.
 //
-// Quando decodificamos JSON genérico com json.Unmarshal em um
-// map[string]interface{}, os arrays viram []interface{} (não []string).
-// Cada elemento do array é um interface{} que precisa ser convertido
-// para string individualmente.
+// When generic JSON is decoded with json.Unmarshal into a
+// map[string]interface{}, arrays become []interface{} (not []string), and each
+// element must be converted to string individually.
 //
-// Exemplo: o JSON ["a", "b"] é decodificado para []interface{}{"a", "b"}
-// e essa função converte para []string{"a", "b"}.
+// Example: the JSON ["a", "b"] decodes to []interface{}{"a", "b"} and this
+// function turns it into []string{"a", "b"}.
 //
-// Se o valor não for um array, ou se algum elemento não for string,
-// simplesmente ignoramos (retornamos o que conseguimos converter).
-func extrairStringsDeInterface(valor interface{}) []string {
-	// Tentamos converter para []interface{} — o tipo que json.Unmarshal usa
-	// para representar arrays JSON.
-	array, ok := valor.([]interface{})
+// If the value isn't an array, or an element isn't a string, it is simply
+// skipped (we return whatever we managed to convert).
+func stringsFromInterface(value interface{}) []string {
+	// Try converting to []interface{} — the type json.Unmarshal uses for JSON
+	// arrays.
+	array, ok := value.([]interface{})
 	if !ok {
 		return nil
 	}
 
-	var resultado []string
+	var result []string
 	for _, item := range array {
-		// Tentamos converter cada item para string.
-		// Se não for string (ex: um número), ignoramos.
+		// Convert each item to string; skip non-strings (e.g. numbers).
 		if str, ok := item.(string); ok {
-			resultado = append(resultado, str)
+			result = append(result, str)
 		}
 	}
 
-	return resultado
+	return result
 }
 
-// mesmoConjunto retorna true se os dois slices contêm o MESMO conjunto de
-// strings, ignorando ordem e duplicatas. Como os esperados já vêm deduplicados
-// e ordenados dos geradores, basta comparar o tamanho do conjunto existente com
-// o número de esperados e confirmar que todo esperado está presente.
-func mesmoConjunto(existentes, esperados []string) bool {
-	conjuntoExistente := make(map[string]bool, len(existentes))
-	for _, e := range existentes {
-		conjuntoExistente[e] = true
+// sameSet reports whether both slices contain the SAME set of strings,
+// ignoring order and duplicates. Since the expected values already come
+// deduplicated and sorted from the generators, it's enough to compare the size
+// of the existing set with the number of expected values and confirm every
+// expected value is present.
+func sameSet(existing, want []string) bool {
+	existingSet := make(map[string]bool, len(existing))
+	for _, e := range existing {
+		existingSet[e] = true
 	}
 
-	if len(conjuntoExistente) != len(esperados) {
+	if len(existingSet) != len(want) {
 		return false
 	}
 
-	for _, e := range esperados {
-		if !conjuntoExistente[e] {
+	for _, w := range want {
+		if !existingSet[w] {
 			return false
 		}
 	}
@@ -736,25 +735,24 @@ func mesmoConjunto(existentes, esperados []string) bool {
 	return true
 }
 
-// diretorioExiste verifica se um diretório existe no sistema de arquivos.
+// dirExists reports whether a directory exists on the filesystem.
 //
-// Usada para determinar se um navegador está "instalado" — se o diretório
-// de políticas existe, assumimos que o navegador está presente.
-// Essa heurística não é perfeita (o diretório pode existir sem o navegador,
-// ou o navegador pode estar instalado sem o diretório), mas é suficiente
-// para o nosso propósito.
+// Used to decide whether a browser is "installed" — if its policy directory
+// exists, we assume the browser is present. The heuristic isn't perfect (the
+// directory may exist without the browser, or the browser may be installed
+// without the directory), but it's good enough for our purpose.
 //
-// Detalhe importante para quem for mexer aqui: depois do primeiro start, os
-// diretórios da família Chromium (Chromium, Chrome, Brave) passam a existir
-// mesmo sem o navegador instalado, porque aplicarPoliticaChromium os cria com
-// os.MkdirAll de propósito — assim a política já fica pronta caso o usuário
-// instale o navegador depois. Isso NÃO enfraquece IsBrowserPoliciesApplied:
-// como o apply também grava o arquivo, a presença do diretório passa a casar
-// com a presença do arquivo correto, e o único jeito de ter "diretório existe
-// mas arquivo ausente/divergente" é adulteração — exatamente o que o daemon
-// deve detectar e reaplicar.
-func diretorioExiste(caminho string) bool {
-	info, err := os.Stat(caminho)
+// Important detail for anyone touching this: after the first start, the
+// Chromium-family directories (Chromium, Chrome, Brave) exist even without the
+// browser installed, because applyChromiumPolicy deliberately creates them with
+// os.MkdirAll — so the policy is ready if the user installs the browser later.
+// This does NOT weaken IsBrowserPoliciesApplied: since apply also writes the
+// file, the directory's presence goes hand in hand with the correct file's
+// presence, and the only way to get "directory exists but file
+// missing/divergent" is tampering — exactly what the daemon must detect and
+// reapply.
+func dirExists(path string) bool {
+	info, err := os.Stat(path)
 	if err != nil {
 		return false
 	}

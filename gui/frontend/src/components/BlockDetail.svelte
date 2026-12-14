@@ -14,8 +14,8 @@
   let confirmDelete = $state(false);
   let busy = $state(false);
 
-  // Resumo vindo do status (atualizado a cada 2 s). Quando muda, recarregamos
-  // os detalhes — assim a tela reflete ações feitas pelo CLI ou pela bandeja.
+  // Summary from the status (refreshed every 2 s). When it changes we reload
+  // the details, so the view reflects actions taken from the CLI or the tray.
   const summary = $derived(ui.status?.blocks.find((b) => b.name === name));
   const sig = $derived(
     summary ? `${summary.siteCount}|${summary.appCount}|${summary.active}|${summary.locked}|${summary.expiresAt}` : "",
@@ -31,15 +31,15 @@
   }
 
   $effect(() => {
-    sig; // dependência
+    sig; // dependency
     load();
   });
 
   const left = $derived(block?.expiresAt ? new Date(block.expiresAt).getTime() - ui.now : null);
   const empty = $derived(!!block && block.sites.length + block.apps.length === 0);
 
-  // O bloqueio de apps procura o nome também como substring da linha de
-  // comando: nomes curtos podem casar com processos demais.
+  // App blocking also matches the name as a substring of the command line,
+  // so short names can match too many processes.
   const shortApps = $derived(splitItems(appInput).filter((a) => a.length > 0 && a.length < 4));
 
   async function addSites(e: SubmitEvent) {

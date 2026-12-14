@@ -89,7 +89,7 @@ p {
   font-family: var(--mono);
 }
 
-/* Botões */
+/* Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -156,7 +156,7 @@ p {
   line-height: 1;
 }
 
-/* Campos */
+/* Form fields */
 .input {
   height: 34px;
   padding: 0 11px;
@@ -187,7 +187,7 @@ label.field {
   font-weight: 550;
 }
 
-/* Selos de status */
+/* Status badges */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -215,7 +215,7 @@ label.field {
   background: currentColor;
 }
 
-/* Fichas (chips) selecionáveis */
+/* Selectable chips */
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -242,7 +242,7 @@ label.field {
   color: var(--accent);
 }
 
-/* Interruptor */
+/* Toggle switch */
 .switch {
   position: relative;
   width: 36px;

@@ -14,7 +14,7 @@
   let failure = $state<UnlockResult | null>(null);
   let busy = $state(false);
   let canvas = $state<HTMLCanvasElement | null>(null);
-  let boxWidth = $state(560); // largura disponível para o desafio (bind:clientWidth)
+  let boxWidth = $state(560); // width available for the challenge (bind:clientWidth)
   let textarea = $state<HTMLTextAreaElement | null>(null);
   let attempts = $state(0);
 
@@ -33,8 +33,8 @@
 
   const expiresIn = $derived(challenge ? new Date(challenge.expiresAt).getTime() - ui.now : 0);
 
-  // Desenha o desafio num <canvas>: o texto não pode ser selecionado nem copiado.
-  // Um sublinhado marca a posição atual (sem indicar se o que foi digitado está certo).
+  // Draw the challenge on a <canvas> so the text can't be selected or copied.
+  // An underline marks the current position (without revealing whether the input is correct).
   $effect(() => {
     if (!canvas || !challenge) return;
     const text = challenge.text;
@@ -51,7 +51,7 @@
     const ctx = canvas.getContext("2d")!;
     ctx.font = `${font}px ${mono}`;
     const cw = ctx.measureText("M").width + 1.5;
-    // Quantos caracteres cabem por linha na largura disponível.
+    // How many characters fit per line in the available width.
     const PER_LINE = Math.max(10, Math.min(text.length, Math.floor((boxWidth - 24 - 8) / cw)));
     const lines = Math.ceil(text.length / PER_LINE);
     const w = Math.ceil(cw * PER_LINE + 8);
@@ -79,7 +79,7 @@
     }
   });
 
-  // Colar, arrastar e o "colar com botão do meio" do Linux são bloqueados.
+  // Paste, drag-and-drop and Linux middle-click paste are blocked.
   function blockPaste(e: Event) {
     e.preventDefault();
     toast("Pasting is disabled — type the text.", "error");
@@ -112,7 +112,7 @@
         return;
       }
       failure = res;
-      await load(); // o desafio é de uso único
+      await load(); // challenges are single-use
     } catch (e) {
       const err = toUiError(e);
       if (err.code === "challenge_failed") {

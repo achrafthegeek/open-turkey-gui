@@ -36,7 +36,7 @@ func TestInstalledIn(t *testing.T) {
 	write(a, "discord.desktop", "[Desktop Entry]\nType=Application\nName=Discord\nExec=/usr/bin/discord\nIcon=discord\n[Desktop Action new]\nName=Ignored\nExec=other\n")
 	write(a, "hidden.desktop", "[Desktop Entry]\nType=Application\nName=Hidden\nExec=hidden\nNoDisplay=true\n")
 	write(a, "link.desktop", "[Desktop Entry]\nType=Link\nName=Link\nURL=http://x\n")
-	// Mesmo ID em diretório de menor prioridade: ignorado.
+	// Same ID in a lower-priority directory: ignored.
 	write(b, "discord.desktop", "[Desktop Entry]\nType=Application\nName=Discord Old\nExec=/opt/old-discord\n")
 	write(b, "spotify.desktop", "[Desktop Entry]\nType=Application\nName=Spotify\nExec=flatpak run com.spotify.Client\n")
 
@@ -60,7 +60,7 @@ func TestRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// O próprio binário de teste deve aparecer (roda como o usuário atual).
+	// The test binary itself must show up (it runs as the current user).
 	self, _ := os.Executable()
 	found := false
 	for _, a := range apps {
@@ -69,6 +69,6 @@ func TestRunning(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("processo de teste %q não encontrado em %d apps", filepath.Base(self), len(apps))
+		t.Errorf("test process %q not found among %d apps", filepath.Base(self), len(apps))
 	}
 }

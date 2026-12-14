@@ -1,29 +1,20 @@
-// Package lock implementa o mecanismo de "desafio de digitação" do Open Turkey.
+// Package lock implements Open Turkey's "typing challenge" mechanism.
 //
-// === O QUE É ISSO? ===
+// This package is the ONLY way to release a locked block. The idea is to add
+// friction: when you are tempted to open something blocked (social media,
+// games, etc.), you must type a long random string — character by character,
+// without mistakes.
 //
-// Este pacote é a ÚNICA forma de desbloquear um bloqueio ativo no Open Turkey.
-// A ideia é simples: criar "fricção". Quando você está tentado a acessar algo
-// bloqueado (redes sociais, jogos, etc.), o sistema te obriga a digitar uma
-// string aleatória enorme — caractere por caractere, sem erro.
+// It is not real security; anyone with access to the code could bypass it.
+// The point is PSYCHOLOGICAL: the tedious task of typing hundreds of random
+// characters gives you time to reconsider whether you really need to unlock.
+// Most of the time you give up — which is exactly what you wanted.
 //
-// === POR QUE ISSO FUNCIONA? ===
-//
-// Não é segurança de verdade. Qualquer pessoa com acesso ao código poderia
-// burlar isso. O ponto é PSICOLÓGICO: a tarefa chata de digitar centenas de
-// caracteres aleatórios te dá tempo para repensar se realmente precisa
-// desbloquear. Na maioria das vezes, você desiste — e era isso que queria.
-//
-// === POR QUE crypto/rand E NÃO math/rand? ===
-//
-// math/rand gera números "pseudo-aleatórios" — parecem aleatórios, mas seguem
-// um padrão previsível se você souber a "semente" (seed). Alguém esperto
-// poderia prever a string gerada e colar sem digitar.
-//
-// crypto/rand usa fontes de aleatoriedade do sistema operacional (como /dev/urandom
-// no Linux). É verdadeiramente imprevisível — ninguém consegue adivinhar a
-// string antes dela ser gerada. Para o nosso caso, é um exagero? Talvez.
-// Mas é a coisa certa a fazer, e o custo é praticamente zero.
+// Why crypto/rand instead of math/rand? math/rand is pseudo-random and
+// predictable if the seed is known, so someone clever could predict the
+// string and paste it instead of typing. crypto/rand draws from the OS
+// entropy source (/dev/urandom on Linux) and is unpredictable. Overkill for
+// this use case, perhaps, but it is the right thing to do and costs nothing.
 package lock
 
 import (
@@ -35,74 +26,45 @@ import (
 	"github.com/brunodcdo/open-turkey/pkg/model"
 )
 
-// DefaultLockChars é a quantidade padrão de caracteres do desafio.
-// 300 caracteres é o suficiente para ser bem chato de digitar, mas não
-// impossível. Leva uns 3-5 minutos para a maioria das pessoas — tempo
-// suficiente para o impulso de "preciso ver o Instagram AGORA" passar.
+// DefaultLockChars is the default challenge length.
+// 300 characters is tedious enough to type without being impossible: it takes
+// most people 3-5 minutes — long enough for the "I need to check Instagram
+// RIGHT NOW" impulse to pass.
 const DefaultLockChars = 300
 
-// charset é o conjunto de caracteres usados para gerar o desafio.
-// Inclui letras minúsculas, maiúsculas, números e símbolos.
-// A mistura de tipos de caractere torna a digitação mais lenta porque
-// você precisa ficar alternando entre Shift, números e letras.
-// Isso é intencional — quanto mais difícil, mais fricção.
+// charset is the set of characters the challenge is drawn from: lowercase,
+// uppercase, digits and symbols. Mixing character classes slows typing down
+// because you keep switching between Shift, digits and letters. That is
+// intentional — more difficulty, more friction.
 const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%&*"
 
-// GenerateChallenge gera uma string aleatória com o comprimento especificado.
-//
-// Como funciona, passo a passo:
-//  1. Criamos um slice de bytes (pense nisso como uma "lista" de caracteres)
-//  2. Para cada posição, usamos crypto/rand.Int() para gerar um número
-//     aleatório entre 0 e o tamanho do charset
-//  3. Esse número é usado como índice para pegar um caractere do charset
-//  4. Repetimos isso 'length' vezes até montar a string completa
-//
-// Exemplo simplificado:
-//
-//	charset = "abc" (3 caracteres)
-//	rand.Int() devolve 2 → charset[2] = 'c'
-//	rand.Int() devolve 0 → charset[0] = 'a'
-//	rand.Int() devolve 1 → charset[1] = 'b'
-//	Resultado: "cab"
-//
-// No nosso caso, o charset tem 70 caracteres e o length padrão é 300,
-// então o resultado é algo como: "aB3!kZ$m9Q..." (300 caracteres aleatórios).
+// GenerateChallenge returns a random string of the given length, with each
+// character picked uniformly from charset using crypto/rand.
 func GenerateChallenge(length int) (string, error) {
-	// big.NewInt converte o tamanho do charset para o tipo que crypto/rand espera.
-	// crypto/rand trabalha com números grandes (big.Int) porque foi feito para
-	// criptografia, onde os números podem ter centenas de dígitos.
+	// crypto/rand works with big.Int because it was built for cryptography,
+	// where numbers can have hundreds of digits.
 	charsetSize := big.NewInt(int64(len(charset)))
 
-	// Criamos o slice que vai guardar cada caractere gerado.
-	// Em Go, um slice é como um array dinâmico — uma lista de tamanho fixo aqui.
 	result := make([]byte, length)
-
 	for i := 0; i < length; i++ {
-		// rand.Int(rand.Reader, max) gera um número aleatório entre 0 e max-1.
-		// rand.Reader é a fonte de aleatoriedade do sistema operacional.
-		// Se algo der errado (ex: /dev/urandom não está disponível), retorna erro.
+		// rand.Int returns a uniform random number in [0, charsetSize).
+		// It only fails if the OS entropy source is unavailable.
 		index, err := rand.Int(rand.Reader, charsetSize)
 		if err != nil {
-			// Em português: "falha ao gerar número aleatório"
-			// Isso praticamente nunca acontece, mas é bom tratar o erro.
-			return "", fmt.Errorf("falha ao gerar caractere aleatório na posição %d: %w", i, err)
+			return "", fmt.Errorf("failed to generate random character at position %d: %w", i, err)
 		}
-
-		// index.Int64() converte o big.Int para um int64 normal,
-		// que usamos como índice para pegar o caractere do charset.
 		result[i] = charset[index.Int64()]
 	}
-
-	// Convertemos o slice de bytes para string e retornamos.
 	return string(result), nil
 }
 
-// Verify compara o texto digitado com o desafio, caractere por caractere.
+// Verify compares the typed text against the challenge, character by
+// character.
 //
-// Não faz nenhuma entrada/saída: quem chama (o CLI no terminal, ou o daemon
-// atendendo a GUI) decide como apresentar o resultado. Quando há divergência,
-// Position indica (a partir de 1) o primeiro caractere errado, para ajudar o
-// usuário na próxima tentativa.
+// It does no I/O: the caller (the CLI in a terminal, or the daemon serving the
+// GUI) decides how to present the result. On a mismatch, Position gives the
+// (1-based) index of the first wrong character, to help the user on the next
+// attempt.
 func Verify(challenge, input string) model.UnlockResult {
 	res := model.UnlockResult{
 		OK:          input == challenge,
@@ -125,58 +87,44 @@ func Verify(challenge, input string) model.UnlockResult {
 			return res
 		}
 	}
-	// Um texto é prefixo do outro: a diferença está só no comprimento
+	// One text is a prefix of the other: the difference is only in length
 	// (TypedLen vs RequiredLen).
 	return res
 }
 
-// FormatChallenge quebra o desafio em linhas de largura fixa para exibição.
+// FormatChallenge wraps the challenge into fixed-width lines for display.
 func FormatChallenge(text string, lineWidth int) string {
 	return formatChallenge(text, lineWidth)
 }
 
-// formatChallenge quebra o texto do desafio em linhas de largura fixa.
+// formatChallenge wraps the challenge text into fixed-width lines.
 //
-// Sem isso, uma string de 300 caracteres apareceria assim no terminal:
+// Without it, a 300-character string would run off the terminal on a single
+// line. With lineWidth=70 it becomes:
 //
-//	aB3!kZ$m9Q...(...300 caracteres em uma linha só, saindo da tela)
+//	aB3!kZ$m9QxY7pL#nW2vR8dF0jH5... (70 characters)
+//	tK4gM1sA6bC3eI9oU0wX7yZ2qJ5r... (70 characters)
+//	fD8hN4lP0mV6kB1aS3cG9iO5uW7x... (70 characters)
+//	eR2tY4jL6nH8pF0qZ (remainder)
 //
-// Com formatação (lineWidth=70), fica assim:
-//
-//	aB3!kZ$m9QxY7pL#nW2vR8dF0jH5... (70 caracteres)
-//	tK4gM1sA6bC3eI9oU0wX7yZ2qJ5r... (70 caracteres)
-//	fD8hN4lP0mV6kB1aS3cG9iO5uW7x... (70 caracteres)
-//	eR2tY4jL6nH8pF0qZ (restante)
-//
-// Isso facilita muito a leitura e permite que o usuário acompanhe
-// com o dedo na tela onde está enquanto digita.
+// This makes it much easier to read and to keep track of your place while
+// typing.
 func formatChallenge(text string, lineWidth int) string {
-	// Se o texto é menor que a largura da linha, não precisa quebrar.
 	if len(text) <= lineWidth {
 		return text
 	}
 
-	// strings.Builder é a forma eficiente de concatenar strings em Go.
-	// Cada vez que você faz s = s + "algo", Go cria uma string nova na memória.
-	// O Builder evita isso acumulando tudo em um buffer interno.
 	var builder strings.Builder
-
 	for i := 0; i < len(text); i += lineWidth {
-		// Calculamos o fim do trecho atual.
-		// Se estivermos no último trecho, o fim é o tamanho total do texto.
 		end := i + lineWidth
 		if end > len(text) {
 			end = len(text)
 		}
-
-		// Escrevemos o trecho atual.
 		builder.WriteString(text[i:end])
-
-		// Adicionamos uma quebra de linha, exceto depois do último trecho.
+		// Newline after every chunk except the last.
 		if end < len(text) {
 			builder.WriteByte('\n')
 		}
 	}
-
 	return builder.String()
 }

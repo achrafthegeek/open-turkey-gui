@@ -1,14 +1,13 @@
-// Package cli define os comandos de linha de comando do Open Turkey usando Cobra.
+// Package cli defines Open Turkey's command-line interface using Cobra.
 //
-// O Cobra é uma biblioteca popular em Go para criar CLIs. Ele organiza a aplicação
-// em "comandos" (commands) que podem ter subcomandos, flags e argumentos.
-// Por exemplo: "open-turkey block create redes-sociais" tem:
-//   - "open-turkey" como comando raiz (root)
-//   - "block" como subcomando
-//   - "create" como sub-subcomando
-//   - "redes-sociais" como argumento
+// Cobra organizes an application into commands that can have subcommands,
+// flags and arguments. For example, "open-turkey block create social" has:
+//   - "open-turkey" as the root command
+//   - "block" as a subcommand
+//   - "create" as a sub-subcommand
+//   - "social" as an argument
 //
-// Este arquivo define o comando raiz e a função Execute() que inicia tudo.
+// This file defines the root command and Execute(), which starts everything.
 package cli
 
 import (
@@ -18,25 +17,24 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// rootCmd é o comando raiz da aplicação. Todos os outros comandos (block, session, etc.)
-// são adicionados como filhos deste comando. Quando o usuário digita "open-turkey"
-// sem argumentos, o Cobra exibe a ajuda deste comando automaticamente.
+// rootCmd is the application's root command; every other command (block,
+// start, ...) is attached to it. Running "open-turkey" with no arguments
+// prints its help.
 var rootCmd = &cobra.Command{
 	Use:   "open-turkey",
-	Short: "Bloqueador de produtividade para Linux via linha de comando",
-	// Erros são exibidos uma única vez por Execute(); sem isso o Cobra
-	// imprimiria a mensagem (em inglês) e a ajuda inteira a cada erro.
+	Short: "Command-line productivity blocker for Linux",
+	// Errors are printed once by Execute(); without this Cobra would print
+	// the message and the full usage on every error.
 	SilenceUsage:  true,
 	SilenceErrors: true,
 }
 
-// Execute inicializa e executa o comando raiz do Cobra.
-// Esta função é chamada pelo main.go — é o ponto de entrada da CLI.
-// Se qualquer comando retornar erro, imprimimos a mensagem no stderr
-// e encerramos o processo com código de saída 1.
+// Execute runs the root command. It is the CLI entrypoint, called from
+// main.go. If any command returns an error, it is printed to stderr and the
+// process exits with status 1.
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
-		fmt.Fprintf(os.Stderr, "Erro: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 }

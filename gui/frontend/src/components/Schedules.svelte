@@ -59,7 +59,7 @@
     days ^= 1 << i;
   }
 
-  // Mesma regra de internal/core.CurrentWindow: a janela pertence ao dia em que começa.
+  // Same rule as internal/core.CurrentWindow: a window belongs to the day it starts.
   function inWindow(s: Schedule, nowMs: number): boolean {
     const now = new Date(nowMs);
     const crosses = s.endMin <= s.startMin;

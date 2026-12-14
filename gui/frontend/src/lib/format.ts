@@ -1,4 +1,4 @@
-// Formatação de datas, durações e dias da semana.
+// Formatting for dates, durations and weekdays.
 
 export const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const WEEKDAYS = 0b0011111;
@@ -51,7 +51,7 @@ export function formatDuration(sec: number): string {
   return `${m} min`;
 }
 
-// splitItems separa uma entrada livre ("a.com, b.com\nc.com") em itens.
+// splitItems splits free-form input ("a.com, b.com\nc.com") into items.
 export function splitItems(s: string): string[] {
   return s.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
 }

@@ -10,21 +10,21 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Agendamentos: o daemon ativa o bloco automaticamente durante a janela e o
-// desativa ao final dela. Cada janela dispara uma única vez — se você destravar
-// o bloco no meio da janela, ele não é religado até a próxima.
+// Schedules: the daemon activates the block automatically during the window
+// and deactivates it when the window ends. Each window fires only once: if you
+// unlock the block mid-window, it isn't reactivated until the next one.
 //
-//	open-turkey block schedule add trabalho --days mon-fri --from 09:00 --to 17:00 --lock
+//	open-turkey block schedule add work --days mon-fri --from 09:00 --to 17:00 --lock
 //	open-turkey block schedule list
 //	open-turkey block schedule remove 3
 var scheduleCmd = &cobra.Command{
 	Use:   "schedule",
-	Short: "Gerenciar agendamentos de ativação automática",
+	Short: "Manage automatic activation schedules",
 }
 
 var scheduleAddCmd = &cobra.Command{
-	Use:   "add [bloco]",
-	Short: "Agendar a ativação de um bloco",
+	Use:   "add [block]",
+	Short: "Schedule a block's activation",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		daysSpec, _ := cmd.Flags().GetString("days")
@@ -60,7 +60,7 @@ var scheduleAddCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Agendamento %d criado: bloco '%s' em %s, %s–%s%s\n",
+		fmt.Printf("Schedule %d created: block '%s' on %s, %s–%s%s\n",
 			id, args[0], core.FormatDays(days), core.FormatClock(start), core.FormatClock(end), lockLabel(useLock, lockChars))
 		return nil
 	},
@@ -68,7 +68,7 @@ var scheduleAddCmd = &cobra.Command{
 
 var scheduleListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "Listar agendamentos",
+	Short: "List schedules",
 	Args:  cobra.NoArgs,
 	RunE: withService(func(svc *core.Service, args []string) error {
 		list, err := svc.ListSchedules()
@@ -76,17 +76,17 @@ var scheduleListCmd = &cobra.Command{
 			return err
 		}
 		if len(list) == 0 {
-			fmt.Println("Nenhum agendamento cadastrado.")
+			fmt.Println("No schedules yet.")
 			return nil
 		}
-		fmt.Printf("%-4s %-20s %-16s %-13s %s\n", "ID", "BLOCO", "DIAS", "HORÁRIO", "TRAVA")
+		fmt.Printf("%-4s %-20s %-16s %-13s %s\n", "ID", "BLOCK", "DAYS", "TIME", "LOCK")
 		for _, s := range list {
-			trava := "-"
+			lockCol := "-"
 			if s.Locked {
-				trava = fmt.Sprintf("%d chars", s.LockChars)
+				lockCol = fmt.Sprintf("%d chars", s.LockChars)
 			}
 			fmt.Printf("%-4d %-20s %-16s %-13s %s\n", s.ID, s.Block, core.FormatDays(s.Days),
-				core.FormatClock(s.StartMin)+"–"+core.FormatClock(s.EndMin), trava)
+				core.FormatClock(s.StartMin)+"–"+core.FormatClock(s.EndMin), lockCol)
 		}
 		return nil
 	}),
@@ -94,17 +94,17 @@ var scheduleListCmd = &cobra.Command{
 
 var scheduleRemoveCmd = &cobra.Command{
 	Use:   "remove [id]",
-	Short: "Remover um agendamento",
+	Short: "Remove a schedule",
 	Args:  cobra.ExactArgs(1),
 	RunE: withService(func(svc *core.Service, args []string) error {
 		id, err := strconv.ParseInt(args[0], 10, 64)
 		if err != nil {
-			return fmt.Errorf("ID inválido '%s'", args[0])
+			return fmt.Errorf("invalid ID '%s'", args[0])
 		}
 		if err := svc.DeleteSchedule(id); err != nil {
 			return err
 		}
-		fmt.Printf("Agendamento %d removido.\n", id)
+		fmt.Printf("Schedule %d removed.\n", id)
 		return nil
 	}),
 }
@@ -113,15 +113,15 @@ func lockLabel(locked bool, chars int) string {
 	if !locked {
 		return ""
 	}
-	return fmt.Sprintf(" [TRAVADO - %d chars]", chars)
+	return fmt.Sprintf(" [LOCKED - %d chars]", chars)
 }
 
 func init() {
-	scheduleAddCmd.Flags().String("days", "mon-fri", "Dias da semana (ex.: mon-fri, mon,wed,fri, weekend, all)")
-	scheduleAddCmd.Flags().String("from", "", "Horário de início (HH:MM)")
-	scheduleAddCmd.Flags().String("to", "", "Horário de fim (HH:MM); se menor que o início, termina no dia seguinte")
-	scheduleAddCmd.Flags().Bool("lock", false, "Ativar travado (requer desafio para desativar antes do fim)")
-	scheduleAddCmd.Flags().Int("lock-chars", lock.DefaultLockChars, "Quantidade de caracteres do desafio")
+	scheduleAddCmd.Flags().String("days", "mon-fri", "Days of the week (e.g. mon-fri, mon,wed,fri, weekend, all)")
+	scheduleAddCmd.Flags().String("from", "", "Start time (HH:MM)")
+	scheduleAddCmd.Flags().String("to", "", "End time (HH:MM); if earlier than the start, ends the next day")
+	scheduleAddCmd.Flags().Bool("lock", false, "Activate locked (deactivating before the end requires a challenge)")
+	scheduleAddCmd.Flags().Int("lock-chars", lock.DefaultLockChars, "Number of characters in the challenge")
 	scheduleAddCmd.MarkFlagRequired("from")
 	scheduleAddCmd.MarkFlagRequired("to")
 

@@ -1,8 +1,8 @@
-// Package client é o cliente Go da API do daemon do Open Turkey.
+// Package client is the Go client for the Open Turkey daemon API.
 //
-// O daemon (root) escuta HTTP/JSON num socket Unix. Este pacote é público
-// (pkg/) e não usa CGo para poder ser importado pela GUI, que é um módulo Go
-// separado.
+// The daemon (running as root) serves HTTP/JSON on a Unix socket. This package
+// is public (pkg/) and CGo-free so it can be imported by the GUI, which is a
+// separate Go module.
 package client
 
 import (
@@ -22,13 +22,13 @@ import (
 	"github.com/brunodcdo/open-turkey/pkg/model"
 )
 
-// DefaultSocket é onde o daemon escuta (criado pelo systemd via RuntimeDirectory).
+// DefaultSocket is where the daemon listens (created by systemd via RuntimeDirectory).
 const DefaultSocket = "/run/open-turkey/api.sock"
 
-// SocketEnv permite sobrescrever o caminho do socket (útil em testes/desenvolvimento).
+// SocketEnv overrides the socket path (useful for tests/development).
 const SocketEnv = "OPEN_TURKEY_SOCKET"
 
-// SocketPath devolve o caminho do socket, respeitando $OPEN_TURKEY_SOCKET.
+// SocketPath returns the socket path, honoring $OPEN_TURKEY_SOCKET.
 func SocketPath() string {
 	if p := os.Getenv(SocketEnv); p != "" {
 		return p
@@ -36,7 +36,7 @@ func SocketPath() string {
 	return DefaultSocket
 }
 
-// Error é um erro devolvido pela API.
+// Error is an error returned by the API.
 type Error struct {
 	Status  int
 	Code    model.ErrorCode
@@ -45,11 +45,11 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
-// ErrUnavailable indica que o daemon não está acessível (socket ausente,
-// conexão recusada, etc.).
-var ErrUnavailable = errors.New("o serviço open-turkey não está acessível")
+// ErrUnavailable means the daemon is unreachable (missing socket, connection
+// refused, etc.).
+var ErrUnavailable = errors.New("the open-turkey service is unreachable")
 
-// CodeOf extrai o código de erro da API (ou "" se não for um erro da API).
+// CodeOf extracts the API error code (or "" if err is not an API error).
 func CodeOf(err error) model.ErrorCode {
 	var e *Error
 	if errors.As(err, &e) {
@@ -58,13 +58,13 @@ func CodeOf(err error) model.ErrorCode {
 	return ""
 }
 
-// Client fala com o daemon pelo socket Unix.
+// Client talks to the daemon over the Unix socket.
 type Client struct {
 	http *http.Client
 	base string
 }
 
-// New cria um cliente. socketPath vazio = SocketPath().
+// New creates a client. An empty socketPath means SocketPath().
 func New(socketPath string) *Client {
 	if socketPath == "" {
 		socketPath = SocketPath()
@@ -80,7 +80,7 @@ func New(socketPath string) *Client {
 	return &Client{http: &http.Client{Transport: tr, Timeout: 30 * time.Second}, base: "http://open-turkey"}
 }
 
-// NewWithHTTP cria um cliente sobre um http.Client e URL base arbitrários (testes).
+// NewWithHTTP creates a client over an arbitrary http.Client and base URL (tests).
 func NewWithHTTP(hc *http.Client, baseURL string) *Client {
 	return &Client{http: hc, base: baseURL}
 }
@@ -128,69 +128,69 @@ func blockPath(name string, suffix string) string {
 	return "/v1/blocks/" + url.PathEscape(name) + suffix
 }
 
-// Status devolve o estado de todos os blocos.
+// Status returns the state of all blocks.
 func (c *Client) Status(ctx context.Context) (model.Status, error) {
 	var st model.Status
 	err := c.do(ctx, http.MethodGet, "/v1/status", nil, &st)
 	return st, err
 }
 
-// GetBlock devolve os detalhes de um bloco.
+// GetBlock returns a block's details.
 func (c *Client) GetBlock(ctx context.Context, name string) (model.Block, error) {
 	var b model.Block
 	err := c.do(ctx, http.MethodGet, blockPath(name, ""), nil, &b)
 	return b, err
 }
 
-// CreateBlock cria um bloco vazio.
+// CreateBlock creates an empty block.
 func (c *Client) CreateBlock(ctx context.Context, name string) error {
 	return c.do(ctx, http.MethodPost, "/v1/blocks", model.CreateBlockRequest{Name: name}, nil)
 }
 
-// RemoveBlock apaga um bloco inativo.
+// RemoveBlock deletes an inactive block.
 func (c *Client) RemoveBlock(ctx context.Context, name string) error {
 	return c.do(ctx, http.MethodDelete, blockPath(name, ""), nil, nil)
 }
 
-// AddSites adiciona domínios a um bloco.
+// AddSites adds domains to a block.
 func (c *Client) AddSites(ctx context.Context, name string, domains []string) error {
 	return c.do(ctx, http.MethodPost, blockPath(name, "/sites"), model.ListRequest{Items: domains}, nil)
 }
 
-// RemoveSites remove domínios de um bloco.
+// RemoveSites removes domains from a block.
 func (c *Client) RemoveSites(ctx context.Context, name string, domains []string) error {
 	return c.do(ctx, http.MethodDelete, blockPath(name, "/sites"), model.ListRequest{Items: domains}, nil)
 }
 
-// AddApps adiciona processos a um bloco.
+// AddApps adds process names to a block.
 func (c *Client) AddApps(ctx context.Context, name string, apps []string) error {
 	return c.do(ctx, http.MethodPost, blockPath(name, "/apps"), model.ListRequest{Items: apps}, nil)
 }
 
-// RemoveApps remove processos de um bloco.
+// RemoveApps removes process names from a block.
 func (c *Client) RemoveApps(ctx context.Context, name string, apps []string) error {
 	return c.do(ctx, http.MethodDelete, blockPath(name, "/apps"), model.ListRequest{Items: apps}, nil)
 }
 
-// Start ativa um bloco.
+// Start activates a block.
 func (c *Client) Start(ctx context.Context, name string, opts model.StartRequest) error {
 	return c.do(ctx, http.MethodPost, blockPath(name, "/start"), opts, nil)
 }
 
-// Stop desativa um bloco não travado.
+// Stop deactivates an unlocked block.
 func (c *Client) Stop(ctx context.Context, name string) error {
 	return c.do(ctx, http.MethodPost, blockPath(name, "/stop"), nil, nil)
 }
 
-// NewChallenge pede ao daemon um desafio de digitação para destravar o bloco.
+// NewChallenge asks the daemon for a typing challenge to unlock the block.
 func (c *Client) NewChallenge(ctx context.Context, name string) (model.Challenge, error) {
 	var ch model.Challenge
 	err := c.do(ctx, http.MethodPost, blockPath(name, "/unlock/challenge"), nil, &ch)
 	return ch, err
 }
 
-// Unlock envia o texto digitado. O desafio é de uso único: após qualquer
-// tentativa (certa ou errada) é preciso pedir outro.
+// Unlock submits the typed text. Challenges are single-use: after any attempt
+// (right or wrong) a new one must be requested.
 func (c *Client) Unlock(ctx context.Context, name, challengeID, input string) (model.UnlockResult, error) {
 	var res model.UnlockResult
 	err := c.do(ctx, http.MethodPost, blockPath(name, "/unlock"),
@@ -198,21 +198,21 @@ func (c *Client) Unlock(ctx context.Context, name, challengeID, input string) (m
 	return res, err
 }
 
-// Schedules lista os agendamentos.
+// Schedules lists the schedules.
 func (c *Client) Schedules(ctx context.Context) ([]model.Schedule, error) {
 	var out []model.Schedule
 	err := c.do(ctx, http.MethodGet, "/v1/schedules", nil, &out)
 	return out, err
 }
 
-// CreateSchedule cria um agendamento e devolve-o com o ID preenchido.
+// CreateSchedule creates a schedule and returns it with its ID set.
 func (c *Client) CreateSchedule(ctx context.Context, s model.Schedule) (model.Schedule, error) {
 	var out model.Schedule
 	err := c.do(ctx, http.MethodPost, "/v1/schedules", s, &out)
 	return out, err
 }
 
-// DeleteSchedule remove um agendamento.
+// DeleteSchedule removes a schedule.
 func (c *Client) DeleteSchedule(ctx context.Context, id int64) error {
 	return c.do(ctx, http.MethodDelete, "/v1/schedules/"+strconv.FormatInt(id, 10), nil, nil)
 }

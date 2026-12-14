@@ -2,15 +2,15 @@ import { api, onEvent } from "./api";
 import { toUiError } from "./errors";
 import type { Status, StatusEvent } from "./types";
 
-// Estado global da interface.
+// Global UI state.
 export const ui = $state({
   loaded: false,
   connected: true,
   status: null as Status | null,
-  // Relógio local (ms) atualizado a cada segundo, para as contagens regressivas.
+  // Local clock (ms), updated every second for the countdowns.
   now: Date.now(),
   view: "blocks" as "blocks" | "schedules",
-  block: null as string | null, // bloco aberto no editor
+  block: null as string | null, // block open in the editor
   startDialog: null as string | null,
   unlockDialog: null as string | null,
 });
@@ -54,7 +54,7 @@ export async function refresh() {
   }
 }
 
-// run executa uma ação, mostra erros e atualiza o status. Devolve true se deu certo.
+// run executes an action, shows errors and refreshes the status. Returns true on success.
 export async function run(fn: () => Promise<unknown>, okText?: string): Promise<boolean> {
   try {
     await fn();

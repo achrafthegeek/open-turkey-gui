@@ -12,7 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// tray mantém o ícone e o menu da bandeja em sincronia com o status do daemon.
+// tray keeps the tray icon and menu in sync with the daemon status.
 type tray struct {
 	app  *application.App
 	gui  *GUI
@@ -26,14 +26,14 @@ type tray struct {
 func newTray(app *application.App, gui *GUI) *tray {
 	t := &tray{app: app, gui: gui, icon: app.SystemTray.New(), lastIcon: -1}
 	t.icon.SetIcon(trayIconPNG(iconIdle))
-	t.icon.SetLabel("Open Turkey") // título do item (no Linux, o título da dica)
+	t.icon.SetLabel("Open Turkey") // item title (on Linux, the tooltip title)
 	t.icon.SetTooltip("Nothing blocked")
 	t.icon.OnClick(gui.ShowWindow)
 	t.icon.SetMenu(t.buildMenu(StatusEvent{}))
 	return t
 }
 
-// quickDurations são as opções de "Quick start" na bandeja.
+// quickDurations are the tray's "Quick start" options.
 var quickDurations = []struct {
 	label string
 	dur   time.Duration
@@ -44,8 +44,8 @@ var quickDurations = []struct {
 	{"2 hours", 2 * time.Hour},
 }
 
-// update reconstrói o menu só quando algo visível mudou (o tempo restante é
-// arredondado para minutos, então isso acontece no máximo uma vez por minuto).
+// update rebuilds the menu only when something visible changed (remaining
+// time is rounded to minutes, so this happens at most once a minute).
 func (t *tray) update(ev StatusEvent) {
 	state := iconIdle
 	var activeNames []string
@@ -180,7 +180,7 @@ func (t *tray) buildMenu(ev StatusEvent) *application.Menu {
 	return m
 }
 
-// run executa uma ação da bandeja; erros aparecem na janela.
+// run executes a tray action; errors are shown in the window.
 func (t *tray) run(fn func(ctx context.Context) error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -190,7 +190,7 @@ func (t *tray) run(fn func(ctx context.Context) error) {
 	t.gui.pokeRefresh()
 }
 
-// remaining formata o tempo restante ("1h 20m", "45m", "<1m").
+// remaining formats the time left ("1h 20m", "45m", "<1m").
 func remaining(exp *time.Time, now time.Time) string {
 	if exp == nil {
 		return ""

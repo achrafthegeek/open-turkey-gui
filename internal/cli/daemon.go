@@ -1,41 +1,30 @@
-// daemon.go — Comando para iniciar o daemon do Open Turkey.
+// daemon.go: the command that starts the Open Turkey daemon.
 //
-// O QUE É UM DAEMON?
-// -------------------
-// Um daemon (pronuncia-se "dimon") é um programa que roda em segundo plano
-// no Linux, sem interação direta com o usuário. Pense nele como um "vigia"
-// que fica acordado o tempo todo, mesmo quando ninguém está olhando.
+// WHY A DAEMON?
+// -------------
+// Without a background process the block would be trivial to bypass. The user
+// could:
+//   - Edit /etc/hosts by hand to remove our entries
+//   - Flush the iptables rules with "iptables -F"
+//   - Delete the browser policy files
+//   - Simply reboot to clear everything
 //
-// Exemplos famosos de daemons no Linux:
-//   - sshd: daemon do SSH (permite conexões remotas)
-//   - nginx: daemon do servidor web
-//   - systemd: o "gerente" de todos os outros daemons
+// The daemon continuously monitors all of these and reapplies the blocking
+// layers if it detects that someone (or a system update) removed them.
 //
-// POR QUE O OPEN TURKEY PRECISA DE UM DAEMON?
-// --------------------------------------------
-// Sem um daemon, o bloqueio seria facilmente burlável. O usuário poderia:
-//   - Editar o /etc/hosts manualmente para remover nossos bloqueios
-//   - Limpar as regras do iptables com "iptables -F"
-//   - Deletar os arquivos de política dos navegadores
-//   - Simplesmente reiniciar o computador para limpar tudo
-//
-// O daemon monitora continuamente todos esses pontos e reaplicar os bloqueios
-// se detectar que alguém (ou alguma atualização do sistema) os removeu.
-// É como um segurança que fica rondando 24h e tranca de novo qualquer
-// porta que alguém tente abrir.
-//
-// COMO EXECUTAR?
+// HOW IS IT RUN?
 // --------------
-// Este comando normalmente NÃO é chamado diretamente pelo usuário.
-// Ele é executado pelo systemd (o gerenciador de serviços do Linux)
-// através de um arquivo de unidade (unit file) em /etc/systemd/system/.
+// Users normally do NOT call this command directly. systemd runs it through a
+// unit file in /etc/systemd/system/.
 //
-// Exemplo de uso manual (para debug):
-//   sudo open-turkey daemon
+// Manual run (for debugging):
 //
-// Uso via systemd (o jeito correto):
-//   sudo systemctl start open-turkey
-//   sudo systemctl enable open-turkey   # inicia automaticamente no boot
+//	sudo open-turkey daemon
+//
+// Via systemd (the intended way):
+//
+//	sudo systemctl start open-turkey
+//	sudo systemctl enable open-turkey   # start automatically at boot
 package cli
 
 import (
@@ -43,40 +32,25 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// daemonCmd inicia o daemon do Open Turkey.
+// daemonCmd starts the Open Turkey daemon.
 //
-// O daemon roda em loop infinito, monitorando e reaplicando os bloqueios.
-// Ele só para quando recebe um sinal de encerramento (SIGTERM/SIGINT)
-// ou quando o processo é morto externamente.
-//
-// Toda a lógica do daemon fica no pacote "internal/daemon", mantendo
-// este arquivo enxuto. O papel deste comando é apenas servir de "ponte"
-// entre o Cobra (framework de CLI) e o pacote daemon.
+// The daemon loops forever, monitoring and reapplying the blocks, until it
+// receives SIGTERM/SIGINT or is killed. All of its logic lives in
+// internal/daemon; this command is just the bridge from Cobra.
 var daemonCmd = &cobra.Command{
 	Use:   "daemon",
-	Short: "Iniciar o daemon do Open Turkey (use via systemd)",
+	Short: "Run the Open Turkey daemon (meant for systemd)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// daemon.Run() inicia o loop principal do daemon.
-		// Esta chamada é BLOQUEANTE — ela só retorna quando o daemon
-		// é encerrado (por sinal ou erro fatal). Enquanto o daemon
-		// estiver rodando, a execução fica "presa" aqui dentro.
+		// daemon.Run blocks until the daemon shuts down (signal or fatal error).
 		dbPath, _ := cmd.Flags().GetString("db")
 		dryRun, _ := cmd.Flags().GetBool("dry-run")
 		return daemon.Run(daemon.Options{DBPath: dbPath, DryRun: dryRun})
 	},
 }
 
-// init() registra o comando daemon como filho do rootCmd.
-//
-// Após este registro, o usuário pode executar:
-//   open-turkey daemon
-//
-// O Go chama init() automaticamente quando o pacote é carregado.
-// Como todos os arquivos do pacote "cli" são carregados juntos,
-// cada arquivo pode ter seu próprio init() e todos serão executados.
 func init() {
-	daemonCmd.Flags().String("db", "", "Caminho alternativo do banco de dados (desenvolvimento)")
-	daemonCmd.Flags().Bool("dry-run", false, "Não alterar o sistema; apenas registrar o que seria aplicado (desenvolvimento)")
+	daemonCmd.Flags().String("db", "", "Alternative database path (development)")
+	daemonCmd.Flags().Bool("dry-run", false, "Don't modify the system; only log what would be applied (development)")
 	daemonCmd.Flags().MarkHidden("db")
 	daemonCmd.Flags().MarkHidden("dry-run")
 	rootCmd.AddCommand(daemonCmd)

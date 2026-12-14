@@ -3,8 +3,8 @@ import type {
   App, Block, Challenge, Schedule, StartRequest, StatusEvent, UnlockResult,
 } from "./types";
 
-// Cada método do serviço Go "GUI" (gui/service.go) fica disponível como
-// "main.GUI.<Método>".
+// Each method of the Go "GUI" service (gui/service.go) is available as
+// "main.GUI.<Method>".
 function call<T>(method: string, ...args: unknown[]): Promise<T> {
   return Call.ByName(`main.GUI.${method}`, ...args) as Promise<T>;
 }

@@ -8,9 +8,9 @@ import (
 	"github.com/brunodcdo/open-turkey/pkg/model"
 )
 
-// Error é um erro do núcleo com um código estável (model.ErrorCode).
-// A mensagem continua em português (é o que o CLI exibe); o código permite
-// que a API/GUI tratem o erro sem depender do texto.
+// Error is a core error carrying a stable code (model.ErrorCode).
+// The message is what the CLI prints; the code lets the API/GUI handle the
+// error without depending on its text.
 type Error struct {
 	Code model.ErrorCode
 	Msg  string
@@ -22,7 +22,7 @@ func newErr(code model.ErrorCode, format string, args ...any) error {
 	return &Error{Code: code, Msg: fmt.Sprintf(format, args...)}
 }
 
-// CodeOf classifica qualquer erro devolvido pelo núcleo.
+// CodeOf classifies any error returned by the core.
 func CodeOf(err error) model.ErrorCode {
 	if err == nil {
 		return ""

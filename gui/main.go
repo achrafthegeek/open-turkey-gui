@@ -1,13 +1,14 @@
-// Command open-turkey-gui é a interface gráfica do Open Turkey.
+// Command open-turkey-gui is the Open Turkey graphical interface.
 //
-// Roda como o usuário comum e conversa com o daemon (root) pela API no socket
-// Unix (pkg/client). Precisa de CGo (Wails + GTK4/WebKitGTK 6.0), por isso é um
-// módulo Go separado: o módulo principal continua compilando com CGO_ENABLED=0.
+// It runs as the regular user and talks to the daemon (root) through the API
+// on the Unix socket (pkg/client). It needs CGo (Wails + GTK4/WebKitGTK 6.0),
+// so it is a separate Go module: the main module still builds with
+// CGO_ENABLED=0.
 //
-// Uso:
+// Usage:
 //
-//	open-turkey-gui          abre a janela
-//	open-turkey-gui --tray   inicia só com o ícone na bandeja (autostart)
+//	open-turkey-gui          open the window
+//	open-turkey-gui --tray   start with only the tray icon (autostart)
 package main
 
 import (
@@ -27,11 +28,11 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-// AppID identifica o app no Wayland/GTK e casa com o nome do arquivo .desktop.
+// AppID identifies the app on Wayland/GTK and matches the .desktop file name.
 const AppID = "io.github.openturkey.OpenTurkey"
 
 func main() {
-	trayOnly := flag.Bool("tray", false, "iniciar minimizado na bandeja do sistema")
+	trayOnly := flag.Bool("tray", false, "start minimized to the system tray")
 	flag.Parse()
 
 	dist, err := fs.Sub(assets, "frontend/dist")
@@ -48,13 +49,13 @@ func main() {
 		Services:    []application.Service{application.NewService(gui)},
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(dist)},
 		Linux: application.LinuxOptions{
-			// A janela fecha para a bandeja; só "Quit" encerra o app.
+			// Closing the window sends it to the tray; only "Quit" exits the app.
 			DisableQuitOnLastWindowClosed: true,
 			ApplicationID:                 AppID,
 		},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: AppID,
-			// Abrir o app de novo (menu, autostart) só traz a janela existente.
+			// Launching the app again (menu, autostart) just raises the existing window.
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) { gui.ShowWindow() },
 		},
 		MarshalError: marshalError,
@@ -71,7 +72,7 @@ func main() {
 		Hidden:           *trayOnly,
 		BackgroundColour: application.NewRGB(0x16, 0x17, 0x1b),
 	})
-	// Fechar a janela só a esconde: o ícone da bandeja continua disponível.
+	// Closing the window only hides it; the tray icon stays available.
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		win.Hide()
 		e.Cancel()
@@ -84,8 +85,8 @@ func main() {
 	}
 }
 
-// marshalError entrega ao frontend um objeto {code, message} em error.cause,
-// para que a interface mostre mensagens próprias em inglês.
+// marshalError hands the frontend a {code, message} object in error.cause so
+// the UI can show its own friendlier messages.
 func marshalError(err error) []byte {
 	out := model.APIError{Code: model.ErrInternal, Message: err.Error()}
 	var ce *client.Error

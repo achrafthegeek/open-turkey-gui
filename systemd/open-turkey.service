@@ -1,34 +1,34 @@
-# Arquivo de unidade systemd para o Open Turkey
-# Este servico gerencia o daemon do bloqueador de produtividade
+# systemd unit for Open Turkey
+# Runs the productivity blocker's daemon
 
 [Unit]
-# Descricao do servico exibida em comandos como 'systemctl status'
-Description=Open Turkey - Bloqueador de Produtividade
-# Link para a documentacao oficial do projeto
+# Service description shown by commands such as 'systemctl status'
+Description=Open Turkey - Productivity Blocker
+# Link to the project's documentation
 Documentation=https://github.com/brunodcdo/open-turkey
-# Garante que o servico so inicia apos a rede estar disponivel
+# Only start once the network is available
 After=network.target
 
 [Service]
-# Tipo 'simple': o processo principal e o proprio ExecStart
+# 'simple' type: the main process is ExecStart itself
 Type=simple
-# Comando para iniciar o daemon do Open Turkey
-# Usa o binario real (open-turkey-bin), nao o wrapper script,
-# pois o systemd ja executa como root — nao precisa de sudo
+# Starts the Open Turkey daemon.
+# Uses the real binary (open-turkey-bin), not the wrapper script,
+# because systemd already runs it as root — no sudo needed.
 ExecStart=/usr/local/bin/open-turkey-bin daemon
-# Reinicia automaticamente o servico em caso de falha
+# Restart the service automatically if it fails
 Restart=always
-# Aguarda 5 segundos antes de reiniciar o servico
+# Wait 5 seconds before restarting
 RestartSec=5
-# Cria /run/open-turkey, onde o daemon abre o socket da API usada pela GUI
-# (/run/open-turkey/api.sock). O systemd remove o diretorio ao parar.
+# Creates /run/open-turkey, where the daemon opens the API socket used by the
+# GUI (/run/open-turkey/api.sock). systemd removes the directory on stop.
 RuntimeDirectory=open-turkey
 RuntimeDirectoryMode=0755
-# Redireciona a saida padrao para o journal do systemd
+# Send standard output to the systemd journal
 StandardOutput=journal
-# Redireciona a saida de erro para o journal do systemd
+# Send standard error to the systemd journal
 StandardError=journal
 
 [Install]
-# Inicia o servico automaticamente no modo multi-usuario (boot normal)
+# Start automatically in multi-user mode (normal boot)
 WantedBy=multi-user.target

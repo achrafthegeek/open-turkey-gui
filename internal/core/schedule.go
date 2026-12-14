@@ -11,10 +11,10 @@ import (
 )
 
 // ============================================================================
-// Agendamentos — CRUD
+// Schedules — CRUD
 // ============================================================================
 
-// ListSchedules retorna todos os agendamentos.
+// ListSchedules returns every schedule.
 func (s *Service) ListSchedules() ([]model.Schedule, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -34,19 +34,19 @@ func (s *Service) ListSchedules() ([]model.Schedule, error) {
 	return out, nil
 }
 
-// CreateSchedule valida e grava um agendamento. Retorna o ID criado.
+// CreateSchedule validates and stores a schedule. It returns the new ID.
 //
-// Se a janela já estiver em andamento no momento da criação, o próximo ciclo
-// do daemon ativa o bloco imediatamente.
+// If the window is already in progress when the schedule is created, the next
+// daemon cycle activates the block right away.
 func (s *Service) CreateSchedule(sc model.Schedule) (int64, error) {
 	if sc.Days&model.AllDays == 0 || sc.Days&^model.AllDays != 0 {
-		return 0, newErr(model.ErrInvalid, "selecione pelo menos um dia da semana")
+		return 0, newErr(model.ErrInvalid, "select at least one day of the week")
 	}
 	if sc.StartMin < 0 || sc.StartMin >= 24*60 || sc.EndMin < 0 || sc.EndMin >= 24*60 {
-		return 0, newErr(model.ErrInvalid, "horário inválido (use 00:00 a 23:59)")
+		return 0, newErr(model.ErrInvalid, "invalid time (use 00:00 to 23:59)")
 	}
 	if sc.StartMin == sc.EndMin {
-		return 0, newErr(model.ErrInvalid, "o horário de início e de fim não podem ser iguais")
+		return 0, newErr(model.ErrInvalid, "start and end times cannot be the same")
 	}
 	if sc.Locked {
 		if sc.LockChars == 0 {
@@ -54,7 +54,7 @@ func (s *Service) CreateSchedule(sc model.Schedule) (int64, error) {
 		}
 		if sc.LockChars < 1 || sc.LockChars > MaxLockChars {
 			return 0, newErr(model.ErrInvalid,
-				"quantidade de caracteres do desafio deve estar entre 1 e %d", MaxLockChars)
+				"challenge length must be between 1 and %d characters", MaxLockChars)
 		}
 	} else {
 		sc.LockChars = 0
@@ -68,8 +68,8 @@ func (s *Service) CreateSchedule(sc model.Schedule) (int64, error) {
 	})
 }
 
-// DeleteSchedule remove um agendamento. Não desativa o bloco se a janela
-// estiver em andamento — o bloco segue até o fim do prazo já definido.
+// DeleteSchedule removes a schedule. It does not deactivate the block if the
+// window is in progress — the block stays on until its already-set expiry.
 func (s *Service) DeleteSchedule(id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -77,26 +77,26 @@ func (s *Service) DeleteSchedule(id int64) error {
 }
 
 // ============================================================================
-// Agendamentos — cálculo de janelas
+// Schedules — window computation
 // ============================================================================
 
-// dayBit converte um time.Weekday (domingo = 0) para o bit de model.Schedule.Days
-// (segunda = bit 0, ..., domingo = bit 6).
+// dayBit converts a time.Weekday (Sunday = 0) to its model.Schedule.Days bit
+// (Monday = bit 0, ..., Sunday = bit 6).
 func dayBit(w time.Weekday) int {
 	return 1 << ((int(w) + 6) % 7)
 }
 
-// CurrentWindow informa se "now" está dentro de uma janela do agendamento e,
-// se estiver, devolve o início e o fim dessa janela.
+// CurrentWindow reports whether "now" falls inside one of the schedule's
+// windows and, if so, returns that window's start and end.
 //
-// A janela pertence ao dia em que COMEÇA: um agendamento "sexta 22:00→06:00"
-// cobre de sexta 22:00 até sábado 06:00, mesmo que sábado não esteja marcado.
+// A window belongs to the day it STARTS on: a "Friday 22:00→06:00" schedule
+// covers Friday 22:00 through Saturday 06:00, even if Saturday is not selected.
 func CurrentWindow(days, startMin, endMin int, now time.Time) (start, end time.Time, ok bool) {
 	loc := now.Location()
 	crosses := endMin <= startMin
 
-	// Testamos a janela que começa hoje e, se ela atravessa a meia-noite,
-	// também a que começou ontem.
+	// Check the window starting today and, if it crosses midnight, also the
+	// one that started yesterday.
 	for _, offset := range []int{0, -1} {
 		if offset == -1 && !crosses {
 			break
@@ -119,31 +119,31 @@ func CurrentWindow(days, startMin, endMin int, now time.Time) (start, end time.T
 	return time.Time{}, time.Time{}, false
 }
 
-// clockOn devolve o instante "minutes" minutos após a meia-noite do dia dado.
-// Usamos time.Date com hora/minuto (e não Add) para respeitar o horário de verão.
+// clockOn returns the instant "minutes" minutes after midnight on the given day.
+// It uses time.Date with hour/minute (not Add) so DST transitions are honored.
 func clockOn(day time.Time, minutes int) time.Time {
 	y, m, d := day.Date()
 	return time.Date(y, m, d, minutes/60, minutes%60, 0, 0, day.Location())
 }
 
-// windowKey identifica unicamente uma ocorrência de janela.
+// windowKey uniquely identifies one occurrence of a window.
 func windowKey(start time.Time) string {
 	return start.Format("2006-01-02T15:04")
 }
 
 // ============================================================================
-// Agendamentos e timers — ciclo do daemon
+// Schedules and timers — daemon cycle
 // ============================================================================
 
-// tick processa timers vencidos e janelas de agendamento. Chamar com s.mu travado.
+// tick processes expired timers and schedule windows. Call with s.mu held.
 //
-//  1. Desativa blocos cujo prazo (expires_at) passou.
-//  2. Para cada agendamento cuja janela contém "now" e que ainda não foi
-//     disparado nessa janela: ativa o bloco até o fim da janela.
-//     Se o bloco já estiver ativo com prazo menor, estende o prazo.
-//     Cada janela dispara uma única vez (last_fired): se o usuário destravar
-//     o bloco no meio da janela, ele não é religado no ciclo seguinte.
-//  3. Se algo mudou, reaplica as camadas.
+//  1. Deactivates blocks whose expiry (expires_at) has passed.
+//  2. For each schedule whose window contains "now" and has not fired yet
+//     in that window: activates the block until the window ends.
+//     If the block is already active with an earlier expiry, extends it.
+//     Each window fires only once (last_fired): if the user unlocks the
+//     block mid-window, it is not re-enabled on the next cycle.
+//  3. If anything changed, reapplies the layers.
 func (s *Service) tick(now time.Time) ([]string, error) {
 	var events []string
 	changed := false
@@ -153,7 +153,7 @@ func (s *Service) tick(now time.Time) ([]string, error) {
 		return nil, err
 	}
 	for _, name := range expired {
-		events = append(events, fmt.Sprintf("bloco '%s' desativado: prazo encerrado", name))
+		events = append(events, fmt.Sprintf("block '%s' deactivated: timer expired", name))
 		changed = true
 	}
 
@@ -182,18 +182,18 @@ func (s *Service) tick(now time.Time) ([]string, error) {
 				return events, err
 			}
 			if ext {
-				events = append(events, fmt.Sprintf("bloco '%s': prazo estendido até %s pelo agendamento",
+				events = append(events, fmt.Sprintf("block '%s': expiry extended to %s by schedule",
 					sc.BlockName, end.Format("15:04")))
 				changed = true
 			}
 		case len(detail.Sites) == 0 && len(detail.Apps) == 0:
-			events = append(events, fmt.Sprintf("agendamento do bloco '%s' ignorado: bloco vazio", sc.BlockName))
+			events = append(events, fmt.Sprintf("schedule for block '%s' skipped: block is empty", sc.BlockName))
 		default:
 			endCopy := end
 			if err := s.db.ActivateBlock(sc.BlockName, sc.Locked, sc.LockChars, &endCopy); err != nil {
 				return events, err
 			}
-			events = append(events, fmt.Sprintf("bloco '%s' ativado pelo agendamento até %s",
+			events = append(events, fmt.Sprintf("block '%s' activated by schedule until %s",
 				sc.BlockName, end.Format("15:04")))
 			changed = true
 		}
@@ -210,13 +210,13 @@ func (s *Service) tick(now time.Time) ([]string, error) {
 }
 
 // ============================================================================
-// Formatação (usada pelo CLI)
+// Formatting (used by the CLI)
 // ============================================================================
 
 var dayNames = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
 
-// ParseDays converte "mon-fri", "mon,wed,fri", "weekdays", "weekend" ou "all"
-// para a máscara de model.Schedule.Days.
+// ParseDays converts "mon-fri", "mon,wed,fri", "weekdays", "weekend" or "all"
+// into a model.Schedule.Days mask.
 func ParseDays(spec string) (int, error) {
 	spec = strings.ToLower(strings.TrimSpace(spec))
 	switch spec {
@@ -233,7 +233,7 @@ func ParseDays(spec string) (int, error) {
 				return i, nil
 			}
 		}
-		return 0, fmt.Errorf("dia inválido '%s' (use mon, tue, wed, thu, fri, sat, sun)", name)
+		return 0, fmt.Errorf("invalid day '%s' (use mon, tue, wed, thu, fri, sat, sun)", name)
 	}
 	mask := 0
 	for _, part := range strings.Split(spec, ",") {
@@ -265,12 +265,12 @@ func ParseDays(spec string) (int, error) {
 		mask |= 1 << i
 	}
 	if mask == 0 {
-		return 0, fmt.Errorf("nenhum dia informado")
+		return 0, fmt.Errorf("no day given")
 	}
 	return mask, nil
 }
 
-// FormatDays converte a máscara de dias para texto curto ("mon,wed,fri").
+// FormatDays converts a day mask into short text ("mon,wed,fri").
 func FormatDays(mask int) string {
 	switch mask & model.AllDays {
 	case model.AllDays:
@@ -289,16 +289,16 @@ func FormatDays(mask int) string {
 	return strings.Join(parts, ",")
 }
 
-// ParseClock converte "HH:MM" em minutos desde a meia-noite.
+// ParseClock converts "HH:MM" into minutes since midnight.
 func ParseClock(s string) (int, error) {
 	t, err := time.Parse("15:04", strings.TrimSpace(s))
 	if err != nil {
-		return 0, fmt.Errorf("horário inválido '%s' (use HH:MM)", s)
+		return 0, fmt.Errorf("invalid time '%s' (use HH:MM)", s)
 	}
 	return t.Hour()*60 + t.Minute(), nil
 }
 
-// FormatClock converte minutos desde a meia-noite em "HH:MM".
+// FormatClock converts minutes since midnight into "HH:MM".
 func FormatClock(min int) string {
 	return fmt.Sprintf("%02d:%02d", min/60, min%60)
 }

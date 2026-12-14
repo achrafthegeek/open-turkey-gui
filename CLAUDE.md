@@ -1,84 +1,86 @@
 # Open Turkey
 
-Bloqueador de produtividade para Linux via linha de comando (CLI) + serviço `systemd`.
+Productivity blocker for Linux: a command-line tool (CLI) plus a `systemd` service.
 
-Organiza o bloqueio em **blocos** (grupos nomeados) de **sites** (domínios) e
-**apps** (nomes de processos). Ao ativar um bloco, um daemon systemd garante
-continuamente que as camadas de bloqueio estejam aplicadas.
+Blocking is organized into **blocks** (named groups) of **sites** (domains) and
+**apps** (process names). When a block is activated, a systemd daemon keeps
+making sure the blocking layers stay applied.
 
 ## Build
 
 ```bash
 export PATH="/usr/local/go/bin:$PATH"
 make build            # CGO_ENABLED=0 go build -o open-turkey ./cmd/open-turkey
-sudo ./install.sh     # compila + instala binário, wrapper, sudoers, systemd e DB
+sudo ./install.sh     # builds + installs the binary, wrapper, sudoers rule, systemd unit and DB
 ```
 
-Build sem CGo porque o driver SQLite é `modernc.org/sqlite` (Go puro). Para
-verificar a compilação inteira: `CGO_ENABLED=0 go build ./...` e `go test ./...`.
+The build is CGo-free because the SQLite driver is `modernc.org/sqlite` (pure Go).
+To check the whole tree: `CGO_ENABLED=0 go build ./...` and `go test ./...`.
 
-GUI (opcional, módulo Go separado em `gui/`, precisa de CGo + npm + GTK4/WebKitGTK 6.0):
+GUI (optional, separate Go module in `gui/`, needs CGo + npm + GTK4/WebKitGTK 6.0):
 
 ```bash
 make gui                       # npm ci + vite build + go build -tags production
-sudo ./install.sh --with-gui   # instala também a GUI, .desktop, ícone e autostart
+sudo ./install.sh --with-gui   # also installs the GUI, .desktop entry, icon and autostart
 ```
 
-Desenvolver a GUI sem root (daemon falso, não toca no sistema):
+Developing the GUI without root (fake daemon that doesn't touch the system):
 
 ```bash
 OPEN_TURKEY_SOCKET=$XDG_RUNTIME_DIR/ot-dev.sock ./open-turkey daemon --dry-run --db /tmp/ot-dev.db
 OPEN_TURKEY_SOCKET=$XDG_RUNTIME_DIR/ot-dev.sock ./open-turkey-gui
 ```
 
-(O caminho do socket Unix tem limite de 108 bytes — use um caminho curto.)
+(Unix socket paths are limited to 108 bytes — use a short path.)
 
-## Arquitetura
+## Architecture
 
-- **Entrypoint** (`cmd/open-turkey/main.go`): enxuto, só delega a `cli.Execute()`.
-- **Core** (`internal/core/`): TODAS as regras de negócio (start/stop/lock/unlock,
-  timers, agendamentos, validação de nomes de apps). CLI e API chamam o core;
-  não duplique regras nos comandos. As camadas ficam atrás da interface
-  `Enforcer` (`SystemEnforcer` real, `LogEnforcer` para `--dry-run`, fakes nos testes).
-- **CLI** (`internal/cli/`): comandos Cobra finos sobre o core. `block.go` (CRUD),
+- **Entrypoint** (`cmd/open-turkey/main.go`): minimal, just delegates to `cli.Execute()`.
+- **Core** (`internal/core/`): ALL business rules (start/stop/lock/unlock,
+  timers, schedules, app-name validation). The CLI and the API both call the
+  core; don't duplicate rules in commands. Blocking layers sit behind the
+  `Enforcer` interface (`SystemEnforcer` for real, `LogEnforcer` for `--dry-run`,
+  fakes in tests).
+- **CLI** (`internal/cli/`): thin Cobra commands over the core. `block.go` (CRUD),
   `control.go` (`start`/`stop`/`unlock`/`status`), `schedule.go`
-  (`block schedule add|list|remove`). O CLI fala direto com o DB (funciona
-  com o daemon parado).
-- **API** (`internal/api/`): HTTP/JSON no socket `/run/open-turkey/api.sock`
-  (modo 0666, UID do chamador logado via SO_PEERCRED). Desafios de unlock são
-  gerados e verificados no daemon (em memória, uso único, 15 min).
-- **Pacotes públicos** (`pkg/`): `model` (tipos e códigos de erro da API),
-  `client` (cliente Go da API), `apps` (apps rodando / instalados para o seletor
-  da GUI). Ficam em `pkg/` porque a GUI é outro módulo e não importa `internal/`.
-- **GUI** (`gui/`): Wails v3 (GTK4 + WebKitGTK 6.0) + Svelte 5/TypeScript em
-  `gui/frontend/`. `service.go` expõe métodos ao JS (`main.GUI.<Método>`),
-  consulta o status a cada 2s (evento `status`) e alimenta a bandeja (`tray.go`).
-  Erros chegam ao JS como `error.cause = {code, message}`; o texto em inglês
-  sai de `frontend/src/lib/errors.ts` (as mensagens do daemon são em português).
-- **Camadas de bloqueio** (`internal/blocker/`): `/etc/hosts`, firewall iptables,
-  políticas de navegador (Firefox/Chrome/Chromium) e kill de processos.
-- **Daemon** (`internal/daemon/`): serviço systemd; a cada 5s chama
-  `core.Enforce()` (expira timers, dispara agendamentos, reaplica camadas
-  alteradas manualmente) e atende a API.
-- **DB** (`internal/db/`): SQLite em `/var/lib/open-turkey/open-turkey.db` (WAL).
-  Migrações versionadas via `PRAGMA user_version` em `migrate()`; datas novas
-  são TEXT em UTC (`timeFormat`). Erros classificados com `ErrNotFound`/`ErrConflict`.
-- **Lock** (`internal/lock/`): desafio de digitação que trava a desativação de um
-  bloco (`--lock`), criando atrito contra desativação impulsiva.
+  (`block schedule add|list|remove`). The CLI talks to the DB directly (works
+  while the daemon is stopped).
+- **API** (`internal/api/`): HTTP/JSON on the socket `/run/open-turkey/api.sock`
+  (mode 0666, caller UID logged via SO_PEERCRED). Unlock challenges are
+  generated and verified inside the daemon (in memory, single use, 15 min).
+- **Public packages** (`pkg/`): `model` (API types and error codes),
+  `client` (Go API client), `apps` (running/installed apps for the GUI's app
+  picker). They live in `pkg/` because the GUI is another module and can't
+  import `internal/`.
+- **GUI** (`gui/`): Wails v3 (GTK4 + WebKitGTK 6.0) + Svelte 5/TypeScript in
+  `gui/frontend/`. `service.go` exposes methods to JS (`main.GUI.<Method>`),
+  polls the status every 2s (`status` event) and feeds the tray (`tray.go`).
+  Errors reach JS as `error.cause = {code, message}`; user-facing text comes
+  from the code→message map in `frontend/src/lib/errors.ts`.
+- **Blocking layers** (`internal/blocker/`): `/etc/hosts`, iptables firewall,
+  browser policies (Firefox/Chrome/Chromium/Brave) and process killing.
+- **Daemon** (`internal/daemon/`): systemd service; every 5s calls
+  `core.Enforce()` (expires timers, fires schedules, re-applies layers that
+  were changed by hand) and serves the API.
+- **DB** (`internal/db/`): SQLite at `/var/lib/open-turkey/open-turkey.db` (WAL).
+  Versioned migrations via `PRAGMA user_version` in `migrate()`; newer dates are
+  stored as UTC TEXT (`timeFormat`). Errors are classified with `ErrNotFound`/`ErrConflict`.
+- **Lock** (`internal/lock/`): typing challenge that guards deactivating a
+  block (`--lock`), adding friction against impulsive deactivation.
 
-## Instalação no sistema
+## System installation
 
-`make install` copia tudo para fora do diretório-fonte: binário real em
-`/usr/local/bin/open-turkey-bin`, wrapper `open-turkey` (faz `exec sudo`), regra
-em `/etc/sudoers.d/open-turkey`, unidade `open-turkey.service` e o DB em
-`/var/lib/open-turkey/`. O programa instalado não depende da pasta do projeto.
-`make install-gui` instala `/usr/local/bin/open-turkey-gui`, o `.desktop`
-(`io.github.openturkey.OpenTurkey`, igual ao app id do Wayland), o ícone e o
-autostart em `/etc/xdg/autostart/` (inicia com `--tray`).
+`make install` copies everything out of the source tree: the real binary at
+`/usr/local/bin/open-turkey-bin`, the `open-turkey` wrapper (does `exec sudo`),
+the rule in `/etc/sudoers.d/open-turkey`, the `open-turkey.service` unit and the
+DB in `/var/lib/open-turkey/`. The installed program doesn't depend on the
+project folder. `make install-gui` installs `/usr/local/bin/open-turkey-gui`,
+the `.desktop` entry (`io.github.openturkey.OpenTurkey`, matching the Wayland
+app id), the icon and the autostart entry in `/etc/xdg/autostart/` (starts with `--tray`).
 
-## Comandos
+## Commands
 
-Uso e exemplos completos no `README.md`. Resumo:
+Full usage and examples are in `README.md`. Summary:
 `block create|add-site|add-app|remove-site|remove-app|list|info|remove`,
 `block schedule add|list|remove`, `start [--lock] [--lock-chars N] [--for 1h]`,
 `stop`, `unlock`, `status`.

@@ -1,17 +1,18 @@
-// Package core concentra as regras de negócio do Open Turkey.
+// Package core holds Open Turkey's business rules.
 //
-// Antes, essa lógica vivia dentro dos comandos Cobra (internal/cli). Ela foi
-// extraída para cá para que o CLI e a API do daemon (usada pela GUI) executem
-// exatamente as mesmas regras:
+// This logic used to live inside the Cobra commands (internal/cli). It was
+// extracted here so the CLI and the daemon API (used by the GUI) enforce
+// exactly the same rules:
 //
-//   - não se ativa um bloco vazio;
-//   - um bloco travado recusa "stop" e só sai via desafio de digitação;
-//   - um bloco ativo que fica vazio é desativado;
-//   - após qualquer mudança em blocos ativos, TODAS as camadas são reaplicadas
-//     (ou removidas, se nada mais estiver ativo).
+//   - an empty block cannot be activated;
+//   - a locked block refuses "stop" and can only be released via the typing
+//     challenge;
+//   - an active block that becomes empty is deactivated;
+//   - after any change to active blocks, ALL layers are reapplied (or
+//     removed, if nothing is active anymore).
 //
-// Service é seguro para uso concorrente: um mutex serializa as operações,
-// o que importa no daemon, onde a API e o ciclo de fiscalização rodam juntos.
+// Service is safe for concurrent use: a mutex serializes operations, which
+// matters in the daemon, where the API and the enforcement loop run together.
 package core
 
 import (
@@ -25,29 +26,29 @@ import (
 	"github.com/brunodcdo/open-turkey/pkg/model"
 )
 
-// MaxLockChars limita o tamanho do desafio para evitar valores absurdos.
+// MaxLockChars caps the challenge length to rule out absurd values.
 const MaxLockChars = 100000
 
-// Service expõe as operações do Open Turkey.
+// Service exposes Open Turkey's operations.
 type Service struct {
 	db  *db.DB
 	enf Enforcer
 	mu  sync.Mutex
 
-	// now permite controlar o relógio nos testes.
+	// now lets tests control the clock.
 	now func() time.Time
 }
 
-// New cria um Service sobre um banco já aberto.
+// New creates a Service on top of an already open database.
 func New(database *db.DB, enf Enforcer) *Service {
 	return &Service{db: database, enf: enf, now: time.Now}
 }
 
 // ============================================================================
-// Consultas
+// Queries
 // ============================================================================
 
-// Status retorna todos os blocos com seu estado de ativação.
+// Status returns every block along with its activation state.
 func (s *Service) Status() (model.Status, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -72,7 +73,7 @@ func (s *Service) Status() (model.Status, error) {
 	return out, nil
 }
 
-// GetBlock retorna os detalhes completos de um bloco.
+// GetBlock returns the full details of a block.
 func (s *Service) GetBlock(name string) (model.Block, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -101,21 +102,21 @@ func (s *Service) getBlock(name string) (model.Block, error) {
 }
 
 // ============================================================================
-// CRUD de blocos
+// Block CRUD
 // ============================================================================
 
-// CreateBlock cria um bloco vazio.
+// CreateBlock creates an empty block.
 func (s *Service) CreateBlock(name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return newErr(model.ErrInvalid, "o nome do bloco não pode ser vazio")
+		return newErr(model.ErrInvalid, "block name cannot be empty")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.db.CreateBlock(name)
 }
 
-// RemoveBlock apaga um bloco inativo.
+// RemoveBlock deletes an inactive block.
 func (s *Service) RemoveBlock(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -126,17 +127,17 @@ func (s *Service) RemoveBlock(name string) error {
 	}
 	if active {
 		return newErr(model.ErrBlockActive,
-			"não é possível remover o bloco '%s' porque ele está ativo. Desative-o primeiro", name)
+			"cannot remove block '%s' because it is active. Stop it first", name)
 	}
 	return s.db.RemoveBlock(name)
 }
 
-// AddSites adiciona domínios (normalizados) a um bloco. Se o bloco estiver
-// ativo, as camadas são reaplicadas na hora.
+// AddSites adds (normalized) domains to a block. If the block is active, the
+// layers are reapplied immediately.
 func (s *Service) AddSites(name string, domains []string) error {
 	norm := normalizeDomains(domains)
 	if len(norm) == 0 {
-		return newErr(model.ErrInvalid, "nenhum domínio válido informado")
+		return newErr(model.ErrInvalid, "no valid domain given")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -147,12 +148,12 @@ func (s *Service) AddSites(name string, domains []string) error {
 	return s.reapplyIfActive(name)
 }
 
-// RemoveSites remove domínios de um bloco. Permitido mesmo em blocos travados
-// (remover um site não desativa o bloqueio do resto).
+// RemoveSites removes domains from a block. Allowed even on locked blocks
+// (removing one site does not lift blocking for the rest).
 func (s *Service) RemoveSites(name string, domains []string) error {
 	norm := normalizeDomains(domains)
 	if len(norm) == 0 {
-		return newErr(model.ErrInvalid, "nenhum domínio válido informado")
+		return newErr(model.ErrInvalid, "no valid domain given")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -163,11 +164,11 @@ func (s *Service) RemoveSites(name string, domains []string) error {
 	return s.afterRemoval(name)
 }
 
-// AddApps adiciona nomes de processos a um bloco.
+// AddApps adds process names to a block.
 func (s *Service) AddApps(name string, apps []string) error {
 	clean := trimNonEmpty(apps)
 	if len(clean) == 0 {
-		return newErr(model.ErrInvalid, "nenhum processo informado")
+		return newErr(model.ErrInvalid, "no process name given")
 	}
 	for _, a := range clean {
 		if err := validateAppName(a); err != nil {
@@ -183,11 +184,11 @@ func (s *Service) AddApps(name string, apps []string) error {
 	return s.reapplyIfActive(name)
 }
 
-// RemoveApps remove nomes de processos de um bloco.
+// RemoveApps removes process names from a block.
 func (s *Service) RemoveApps(name string, apps []string) error {
 	clean := trimNonEmpty(apps)
 	if len(clean) == 0 {
-		return newErr(model.ErrInvalid, "nenhum processo informado")
+		return newErr(model.ErrInvalid, "no process name given")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -199,13 +200,13 @@ func (s *Service) RemoveApps(name string, apps []string) error {
 }
 
 // ============================================================================
-// Ciclo de vida: start / stop / unlock
+// Lifecycle: start / stop / unlock
 // ============================================================================
 
-// Start ativa um bloco.
+// Start activates a block.
 func (s *Service) Start(name string, opts model.StartRequest) error {
 	if opts.DurationSec < 0 {
-		return newErr(model.ErrInvalid, "a duração não pode ser negativa")
+		return newErr(model.ErrInvalid, "duration cannot be negative")
 	}
 	lockChars := 0
 	if opts.Lock {
@@ -215,7 +216,7 @@ func (s *Service) Start(name string, opts model.StartRequest) error {
 		}
 		if lockChars < 1 || lockChars > MaxLockChars {
 			return newErr(model.ErrInvalid,
-				"quantidade de caracteres do desafio deve estar entre 1 e %d", MaxLockChars)
+				"challenge length must be between 1 and %d characters", MaxLockChars)
 		}
 	}
 
@@ -228,10 +229,10 @@ func (s *Service) Start(name string, opts model.StartRequest) error {
 	}
 	if len(detail.Sites) == 0 && len(detail.Apps) == 0 {
 		return newErr(model.ErrEmptyBlock,
-			"bloco '%s' não tem sites nem apps configurados. Adicione com 'open-turkey block add-site' ou 'open-turkey block add-app'", name)
+			"block '%s' has no sites or apps configured. Add some with 'open-turkey block add-site' or 'open-turkey block add-app'", name)
 	}
 	if detail.Active {
-		return newErr(model.ErrAlreadyActive, "bloco '%s' já está ativo", name)
+		return newErr(model.ErrAlreadyActive, "block '%s' is already active", name)
 	}
 
 	var expiresAt *time.Time
@@ -246,7 +247,7 @@ func (s *Service) Start(name string, opts model.StartRequest) error {
 	return s.reapply()
 }
 
-// Stop desativa um bloco ativo e não travado.
+// Stop deactivates an active, unlocked block.
 func (s *Service) Stop(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -256,10 +257,10 @@ func (s *Service) Stop(name string) error {
 		return err
 	}
 	if !detail.Active {
-		return newErr(model.ErrNotActive, "bloco '%s' não está ativo", name)
+		return newErr(model.ErrNotActive, "block '%s' is not active", name)
 	}
 	if detail.Locked {
-		return newErr(model.ErrLocked, "bloco '%s' está travado. Use 'open-turkey unlock' primeiro", name)
+		return newErr(model.ErrLocked, "block '%s' is locked. Use 'open-turkey unlock' first", name)
 	}
 	if err := s.db.DeactivateBlock(name); err != nil {
 		return err
@@ -267,8 +268,8 @@ func (s *Service) Stop(name string) error {
 	return s.reapply()
 }
 
-// NewChallenge gera o desafio de digitação para destravar um bloco.
-// O tamanho é o definido na ativação (lock_chars).
+// NewChallenge generates the typing challenge required to unlock a block.
+// Its length is the one set at activation (lock_chars).
 func (s *Service) NewChallenge(name string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -280,9 +281,9 @@ func (s *Service) NewChallenge(name string) (string, error) {
 	return lock.GenerateChallenge(detail.LockChars)
 }
 
-// Unlock verifica o texto digitado contra o desafio e, se estiver correto,
-// desativa o bloco. Um resultado com OK=false não é erro: o bloco apenas
-// permanece ativo e travado.
+// Unlock checks the typed text against the challenge and, if it matches,
+// deactivates the block. A result with OK=false is not an error: the block
+// simply stays active and locked.
 func (s *Service) Unlock(name, challenge, input string) (model.UnlockResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -291,11 +292,11 @@ func (s *Service) Unlock(name, challenge, input string) (model.UnlockResult, err
 	if err != nil {
 		return model.UnlockResult{}, err
 	}
-	// O desafio precisa ter o tamanho configurado na ativação; isso impede que
-	// alguém "destrave" com um desafio de 1 caractere.
+	// The challenge must have the length configured at activation; this keeps
+	// anyone from "unlocking" with a 1-character challenge.
 	if len(challenge) != detail.LockChars {
 		return model.UnlockResult{}, newErr(model.ErrChallengeFailed,
-			"desafio inválido para o bloco '%s'", name)
+			"invalid challenge for block '%s'", name)
 	}
 
 	res := lock.Verify(challenge, input)
@@ -314,22 +315,22 @@ func (s *Service) checkLocked(name string) (*db.BlockDetail, error) {
 		return nil, err
 	}
 	if !detail.Active {
-		return nil, newErr(model.ErrNotActive, "bloco '%s' não está ativo", name)
+		return nil, newErr(model.ErrNotActive, "block '%s' is not active", name)
 	}
 	if !detail.Locked {
 		return nil, newErr(model.ErrNotLocked,
-			"bloco '%s' não está travado. Use 'open-turkey stop' para desativar", name)
+			"block '%s' is not locked. Use 'open-turkey stop' to deactivate it", name)
 	}
 	return detail, nil
 }
 
 // ============================================================================
-// Fiscalização (daemon)
+// Enforcement (daemon)
 // ============================================================================
 
-// Enforce é chamado pelo daemon a cada ciclo: processa timers e agendamentos
-// e depois garante que cada camada de bloqueio esteja aplicada.
-// Retorna mensagens descrevendo as mudanças automáticas feitas (para log).
+// Enforce is called by the daemon on every cycle: it processes timers and
+// schedules, then makes sure every blocking layer is in place.
+// It returns messages describing the automatic changes made (for logging).
 func (s *Service) Enforce() ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -344,7 +345,7 @@ func (s *Service) Enforce() ([]string, error) {
 		return events, err
 	}
 	if len(active) == 0 {
-		// Estado limpo: garante que nenhuma regra órfã fique pendurada.
+		// Clean state: make sure no orphaned rules are left behind.
 		return events, s.enf.Clear()
 	}
 
@@ -356,7 +357,7 @@ func (s *Service) Enforce() ([]string, error) {
 	return events, s.enf.Ensure(domains, apps)
 }
 
-// Reapply recria (ou remove) todas as camadas a partir do banco.
+// Reapply rebuilds (or removes) every layer from the database.
 func (s *Service) Reapply() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -364,11 +365,11 @@ func (s *Service) Reapply() error {
 }
 
 // ============================================================================
-// Auxiliares (chamar com s.mu travado)
+// Helpers (call with s.mu held)
 // ============================================================================
 
-// reapply é a antiga reaplicarOuRemoverCamadas: se ainda há blocos ativos,
-// reaplica tudo com os domínios/apps restantes; senão, remove as camadas.
+// reapply: if there are still active blocks, reapply everything with the
+// remaining domains/apps; otherwise, remove the layers.
 func (s *Service) reapply() error {
 	domains, err := s.db.GetAllBlockedDomains()
 	if err != nil {
@@ -396,8 +397,8 @@ func (s *Service) reapplyIfActive(name string) error {
 	return s.reapply()
 }
 
-// afterRemoval: se o bloco está ativo e ficou vazio, desativamos (evita um
-// "ativo sem nada"); em seguida reaplicamos as camadas.
+// afterRemoval: if the block is active and became empty, deactivate it (no
+// "active with nothing in it"); then reapply the layers.
 func (s *Service) afterRemoval(name string) error {
 	detail, err := s.db.GetBlock(name)
 	if err != nil {
@@ -417,7 +418,7 @@ func (s *Service) afterRemoval(name string) error {
 func normalizeDomains(in []string) []string {
 	out := make([]string, 0, len(in))
 	for _, d := range in {
-		if n := blocker.NormalizarDominio(d); n != "" {
+		if n := blocker.NormalizeDomain(d); n != "" {
 			out = append(out, n)
 		}
 	}

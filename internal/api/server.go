@@ -1,13 +1,13 @@
-// Package api expõe o núcleo do Open Turkey como HTTP/JSON num socket Unix.
+// Package api exposes Open Turkey's core as HTTP/JSON over a Unix socket.
 //
-// Quem consome é a GUI, que roda como usuário comum e não pode mexer em
-// /etc/hosts, iptables etc. O daemon (root) recebe os pedidos e executa as
-// mesmas regras do CLI via internal/core.
+// The consumer is the GUI, which runs as a regular user and cannot touch
+// /etc/hosts, iptables, etc. The daemon (root) receives the requests and runs
+// the same rules as the CLI via internal/core.
 //
-// Permissões: o socket é criado com modo 0666, espelhando a política atual do
-// projeto — a regra em /etc/sudoers.d/open-turkey já permite que QUALQUER
-// usuário rode open-turkey-bin como root. O UID de quem chama é registrado no
-// log (via SO_PEERCRED) em toda operação que altera estado.
+// Permissions: the socket is created with mode 0666, mirroring the project's
+// current policy — the rule in /etc/sudoers.d/open-turkey already lets ANY
+// user run open-turkey-bin as root. The caller's UID is logged (via
+// SO_PEERCRED) on every state-changing operation.
 package api
 
 import (
@@ -31,19 +31,19 @@ import (
 	"github.com/brunodcdo/open-turkey/pkg/model"
 )
 
-// ChallengeTTL é a validade de um desafio de desbloqueio emitido.
+// ChallengeTTL is how long an issued unlock challenge stays valid.
 const ChallengeTTL = 15 * time.Minute
 
-// maxBody limita o tamanho dos corpos de requisição.
+// maxBody caps the size of request bodies.
 const maxBody = 1 << 20
 
-// Server atende a API.
+// Server serves the API.
 type Server struct {
 	svc *core.Service
 	now func() time.Time
 
 	mu         sync.Mutex
-	challenges map[string]pending // por nome de bloco: um desafio por vez
+	challenges map[string]pending // keyed by block name: one challenge at a time
 	httpSrv    *http.Server
 }
 
@@ -53,34 +53,34 @@ type pending struct {
 	expires time.Time
 }
 
-// New cria o servidor da API sobre o serviço do núcleo.
+// New creates the API server on top of the core service.
 func New(svc *core.Service) *Server {
 	return &Server{svc: svc, now: time.Now, challenges: map[string]pending{}}
 }
 
-// Listen cria o socket Unix em path (removendo um socket antigo, se houver).
+// Listen creates the Unix socket at path (removing a stale socket, if any).
 func Listen(path string) (net.Listener, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return nil, fmt.Errorf("erro ao criar diretório do socket: %w", err)
+		return nil, fmt.Errorf("failed to create socket directory: %w", err)
 	}
 	if fi, err := os.Lstat(path); err == nil {
 		if fi.Mode()&os.ModeSocket == 0 {
-			return nil, fmt.Errorf("'%s' existe e não é um socket", path)
+			return nil, fmt.Errorf("'%s' exists and is not a socket", path)
 		}
 		os.Remove(path)
 	}
 	ln, err := net.Listen("unix", path)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao escutar em '%s': %w", path, err)
+		return nil, fmt.Errorf("failed to listen on '%s': %w", path, err)
 	}
 	if err := os.Chmod(path, 0666); err != nil {
 		ln.Close()
-		return nil, fmt.Errorf("erro ao ajustar permissões do socket: %w", err)
+		return nil, fmt.Errorf("failed to set socket permissions: %w", err)
 	}
 	return ln, nil
 }
 
-// Serve atende conexões até Shutdown ser chamado.
+// Serve handles connections until Shutdown is called.
 func (s *Server) Serve(ln net.Listener) error {
 	s.httpSrv = &http.Server{
 		Handler:           s.Handler(),
@@ -94,7 +94,7 @@ func (s *Server) Serve(ln net.Listener) error {
 	return err
 }
 
-// Shutdown encerra o servidor graciosamente.
+// Shutdown stops the server gracefully.
 func (s *Server) Shutdown(ctx context.Context) error {
 	if s.httpSrv == nil {
 		return nil
@@ -102,7 +102,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.httpSrv.Shutdown(ctx)
 }
 
-// Handler devolve o roteador HTTP (exposto para testes com httptest).
+// Handler returns the HTTP router (exported for tests with httptest).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
@@ -179,7 +179,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/schedules/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, model.APIError{Code: model.ErrInvalid, Message: "ID inválido"})
+			writeJSON(w, http.StatusBadRequest, model.APIError{Code: model.ErrInvalid, Message: "invalid ID"})
 			return
 		}
 		respondNoContent(w, s.svc.DeleteSchedule(id))
@@ -188,8 +188,8 @@ func (s *Server) Handler() http.Handler {
 	return logMutations(mux)
 }
 
-// handleChallenge gera e guarda (em memória) um desafio para o bloco.
-// Um novo pedido substitui o desafio anterior do mesmo bloco.
+// handleChallenge generates a challenge for the block and keeps it in memory.
+// A new request replaces the previous challenge for the same block.
 func (s *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	text, err := s.svc.NewChallenge(name)
@@ -212,8 +212,8 @@ func (s *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, model.Challenge{ID: id, Text: text, Length: len(text), ExpiresAt: exp})
 }
 
-// handleUnlock verifica o texto digitado contra o desafio guardado.
-// O desafio é consumido em qualquer tentativa (uso único), como no CLI.
+// handleUnlock checks the typed text against the stored challenge.
+// The challenge is consumed on any attempt (single use), as in the CLI.
 func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var req model.UnlockRequest
@@ -232,7 +232,7 @@ func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		writeJSON(w, http.StatusForbidden, model.APIError{
 			Code:    model.ErrChallengeFailed,
-			Message: "desafio expirado ou inválido; peça um novo",
+			Message: "challenge expired or invalid; request a new one",
 		})
 		return
 	}
@@ -259,7 +259,7 @@ func randomID() (string, error) {
 }
 
 // ============================================================================
-// Respostas
+// Responses
 // ============================================================================
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -268,7 +268,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		writeJSON(w, http.StatusBadRequest, model.APIError{
-			Code: model.ErrInvalid, Message: "JSON inválido: " + err.Error(),
+			Code: model.ErrInvalid, Message: "invalid JSON: " + err.Error(),
 		})
 		return false
 	}
@@ -314,7 +314,7 @@ func writeError(w http.ResponseWriter, err error) {
 		status = http.StatusConflict
 	}
 	if status == http.StatusInternalServerError {
-		log.Printf("api: erro interno: %v", err)
+		log.Printf("api: internal error: %v", err)
 	}
 	writeJSON(w, status, model.APIError{Code: code, Message: err.Error()})
 }
@@ -326,12 +326,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 // ============================================================================
-// Log com UID de quem chamou (SO_PEERCRED)
+// Logging with the caller's UID (SO_PEERCRED)
 // ============================================================================
 
 type ctxKey struct{}
 
-// withPeerUID lê as credenciais do processo do outro lado do socket Unix.
+// withPeerUID reads the credentials of the process on the other end of the Unix socket.
 func withPeerUID(ctx context.Context, c net.Conn) context.Context {
 	uc, ok := c.(*net.UnixConn)
 	if !ok {
@@ -361,7 +361,7 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
-// logMutations registra no journal toda operação que altera estado.
+// logMutations logs every state-changing operation to the journal.
 func logMutations(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {

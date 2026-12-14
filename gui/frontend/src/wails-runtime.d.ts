@@ -1,4 +1,4 @@
-// Tipos mínimos do runtime do Wails (servido em /wails/runtime.js pelo app).
+// Minimal types for the Wails runtime (served at /wails/runtime.js by the app).
 export declare const Call: {
   ByName(method: string, ...args: unknown[]): Promise<any>;
 };

@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// Banco criado por versões anteriores (sem expires_at nem schedules) precisa
-// ser migrado sem perder dados, inclusive blocos ativos.
+// A database created by earlier versions (without expires_at or schedules)
+// must be migrated without losing data, including active blocks.
 func TestMigrateFromV0(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
 	raw, err := sql.Open("sqlite", path)
@@ -29,7 +29,7 @@ func TestMigrateFromV0(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for i := 0; i < 2; i++ { // abrir duas vezes: a migração é idempotente
+	for i := 0; i < 2; i++ { // open twice: the migration is idempotent
 		d, err := OpenDB(path)
 		if err != nil {
 			t.Fatal(err)
@@ -39,7 +39,7 @@ func TestMigrateFromV0(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !b.Active || !b.Locked || b.LockChars != 300 || b.ExpiresAt != nil || len(b.Sites) != 1 {
-			t.Fatalf("bloco após migração = %+v", b)
+			t.Fatalf("block after migration = %+v", b)
 		}
 		if _, err := d.CreateSchedule(Schedule{BlockName: "social", Days: 1, StartMin: 0, EndMin: 60}); err != nil {
 			t.Fatal(err)
@@ -66,10 +66,10 @@ func TestExpiryRoundTrip(t *testing.T) {
 	}
 	names, err := d.DeactivateExpired(exp.Add(-time.Second))
 	if err != nil || len(names) != 0 {
-		t.Fatalf("antes do prazo: %v %v", names, err)
+		t.Fatalf("before deadline: %v %v", names, err)
 	}
 	names, err = d.DeactivateExpired(exp)
 	if err != nil || len(names) != 1 || names[0] != "b" {
-		t.Fatalf("no prazo: %v %v", names, err)
+		t.Fatalf("at deadline: %v %v", names, err)
 	}
 }

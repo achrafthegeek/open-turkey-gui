@@ -15,7 +15,7 @@ func TestGenerateChallenge(t *testing.T) {
 	}
 	for _, r := range c {
 		if !strings.ContainsRune(charset, r) {
-			t.Fatalf("char %q fora do charset", r)
+			t.Fatalf("char %q not in charset", r)
 		}
 	}
 }
@@ -26,11 +26,11 @@ func TestVerify(t *testing.T) {
 		ok                     bool
 		pos                    int
 	}{
-		{"igual", "aB3!", "aB3!", true, 0},
-		{"erro no meio", "aB3!", "aX3!", false, 2},
-		{"curto", "aB3!", "aB", false, 0},
-		{"longo", "aB3!", "aB3!x", false, 0},
-		{"vazio", "aB3!", "", false, 0},
+		{"equal", "aB3!", "aB3!", true, 0},
+		{"mismatch in middle", "aB3!", "aX3!", false, 2},
+		{"short", "aB3!", "aB", false, 0},
+		{"long", "aB3!", "aB3!x", false, 0},
+		{"empty", "aB3!", "", false, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -53,6 +53,6 @@ func TestFormatChallenge(t *testing.T) {
 	got := FormatChallenge(strings.Repeat("a", 150), 70)
 	lines := strings.Split(got, "\n")
 	if len(lines) != 3 || len(lines[0]) != 70 || len(lines[2]) != 10 {
-		t.Fatalf("linhas inesperadas: %v", lines)
+		t.Fatalf("unexpected lines: %v", lines)
 	}
 }

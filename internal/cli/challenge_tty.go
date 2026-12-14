@@ -9,41 +9,41 @@ import (
 	"github.com/brunodcdo/open-turkey/pkg/model"
 )
 
-// promptChallenge mostra o desafio no terminal e lê o texto digitado.
-// (A verificação em si fica em lock.Verify, chamada pelo core.)
+// promptChallenge shows the challenge in the terminal and reads what the user
+// types. (Verification itself happens in lock.Verify, called by core.)
 func promptChallenge(challenge string) (string, error) {
 	fmt.Println()
-	fmt.Println("=== DESAFIO DE DESBLOQUEIO ===")
+	fmt.Println("=== UNLOCK CHALLENGE ===")
 	fmt.Println()
-	fmt.Printf("Para desbloquear, digite EXATAMENTE o texto abaixo (%d caracteres):\n", len(challenge))
+	fmt.Printf("To unlock, type EXACTLY the text below (%d characters):\n", len(challenge))
 	fmt.Println()
 	fmt.Println(lock.FormatChallenge(challenge, 70))
 	fmt.Println()
-	fmt.Print("Digite o texto acima: ")
+	fmt.Print("Type the text above: ")
 
-	// bufio.Scanner lê a linha inteira (fmt.Scan pararia no primeiro espaço).
-	// Aumentamos o buffer para suportar desafios grandes.
+	// bufio.Scanner reads the whole line (fmt.Scan would stop at the first
+	// space). The buffer is enlarged to fit long challenges.
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 	if !scanner.Scan() {
 		if err := scanner.Err(); err != nil {
-			return "", fmt.Errorf("erro ao ler entrada do usuário: %w", err)
+			return "", fmt.Errorf("reading input: %w", err)
 		}
-		return "", fmt.Errorf("entrada vazia — nenhum texto foi digitado")
+		return "", fmt.Errorf("empty input: no text was typed")
 	}
 	return scanner.Text(), nil
 }
 
-// printUnlockFailure explica onde o texto digitado divergiu do desafio.
+// printUnlockFailure explains where the typed text diverged from the challenge.
 func printUnlockFailure(r model.UnlockResult) {
 	fmt.Println()
-	fmt.Println("Texto incorreto! Desbloqueio negado.")
+	fmt.Println("Incorrect text! Unlock denied.")
 	switch {
 	case r.Position > 0:
-		fmt.Printf("Erro na posição %d: esperado '%s', digitado '%s'\n", r.Position, r.Expected, r.Got)
+		fmt.Printf("Mismatch at position %d: expected '%s', got '%s'\n", r.Position, r.Expected, r.Got)
 	case r.TypedLen < r.RequiredLen:
-		fmt.Printf("Texto muito curto! Você digitou %d caracteres, mas são necessários %d.\n", r.TypedLen, r.RequiredLen)
+		fmt.Printf("Text too short! You typed %d characters, but %d are required.\n", r.TypedLen, r.RequiredLen)
 	default:
-		fmt.Printf("Texto muito longo! Você digitou %d caracteres, mas são necessários %d.\n", r.TypedLen, r.RequiredLen)
+		fmt.Printf("Text too long! You typed %d characters, but %d are required.\n", r.TypedLen, r.RequiredLen)
 	}
 }

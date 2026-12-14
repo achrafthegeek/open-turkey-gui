@@ -9,8 +9,8 @@ import (
 	"sync"
 )
 
-// Os ícones são desenhados em código (sem arquivos binários no repositório):
-// um círculo colorido com um "sinal de proibido" — e um cadeado quando travado.
+// Icons are drawn in code (no binary files in the repo): a colored circle with
+// a "no entry" sign, or a padlock when locked.
 
 type iconState int
 
@@ -35,25 +35,25 @@ func trayIconPNG(s iconState) []byte {
 	var bg color.NRGBA
 	switch s {
 	case iconActive:
-		bg = color.NRGBA{0xe8, 0x59, 0x0c, 0xff} // laranja
+		bg = color.NRGBA{0xe8, 0x59, 0x0c, 0xff} // orange
 	case iconLocked:
-		bg = color.NRGBA{0xc9, 0x2a, 0x2a, 0xff} // vermelho
+		bg = color.NRGBA{0xc9, 0x2a, 0x2a, 0xff} // red
 	case iconOffline:
 		bg = color.NRGBA{0x55, 0x58, 0x5f, 0xff}
 	default:
-		bg = color.NRGBA{0x86, 0x8e, 0x96, 0xff} // cinza
+		bg = color.NRGBA{0x86, 0x8e, 0x96, 0xff} // gray
 	}
 	b := renderIcon(64, bg, s == iconLocked)
 	iconCache[s] = b
 	return b
 }
 
-// appIconPNG é o ícone da janela/aplicativo.
+// appIconPNG is the window/application icon.
 func appIconPNG() []byte {
 	return renderIcon(256, color.NRGBA{0xe8, 0x59, 0x0c, 0xff}, false)
 }
 
-// renderIcon desenha o ícone com antialiasing por supersampling (4x4).
+// renderIcon draws the icon, antialiased by 4x4 supersampling.
 func renderIcon(size int, bg color.NRGBA, locked bool) []byte {
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 	const ss = 4
@@ -64,7 +64,7 @@ func renderIcon(size int, bg color.NRGBA, locked bool) []byte {
 			var r, g, b, a float64
 			for sy := 0; sy < ss; sy++ {
 				for sx := 0; sx < ss; sx++ {
-					// Coordenadas normalizadas em [-1, 1].
+					// Normalized coordinates in [-1, 1].
 					u := (float64(x)+(float64(sx)+0.5)/ss)/float64(size)*2 - 1
 					v := (float64(y)+(float64(sy)+0.5)/ss)/float64(size)*2 - 1
 					c, ok := samplePixel(u, v, bg, white, locked)
@@ -92,14 +92,14 @@ func renderIcon(size int, bg color.NRGBA, locked bool) []byte {
 	return buf.Bytes()
 }
 
-// samplePixel decide a cor de um ponto (u, v) ∈ [-1,1]². ok=false = transparente.
+// samplePixel picks the color of point (u, v) ∈ [-1,1]². ok=false means transparent.
 func samplePixel(u, v float64, bg, fg color.NRGBA, locked bool) (color.NRGBA, bool) {
 	d := math.Hypot(u, v)
 	if d > 0.96 {
 		return color.NRGBA{}, false
 	}
 	if locked {
-		// Cadeado: corpo retangular + alça em arco.
+		// Padlock: rectangular body + arched shackle.
 		if u > -0.42 && u < 0.42 && v > -0.05 && v < 0.55 {
 			return fg, true
 		}
@@ -109,7 +109,7 @@ func samplePixel(u, v float64, bg, fg color.NRGBA, locked bool) (color.NRGBA, bo
 		}
 		return bg, true
 	}
-	// Sinal de "proibido": anel + barra diagonal.
+	// "No entry" sign: ring + diagonal bar.
 	if d > 0.5 && d < 0.68 {
 		return fg, true
 	}

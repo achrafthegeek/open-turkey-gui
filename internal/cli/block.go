@@ -1,25 +1,25 @@
-// Este arquivo define os comandos CLI para gerenciar blocos no Open Turkey.
+// This file defines the CLI commands that manage blocks.
 //
-// Um "bloco" é um grupo nomeado de sites e aplicativos que o usuário deseja
-// bloquear juntos. Por exemplo, um bloco "redes-sociais" pode conter os
-// domínios facebook.com, instagram.com e os processos discord, telegram.
+// A "block" is a named group of sites and apps that are blocked together.
+// For example, a "social" block might contain the domains facebook.com and
+// instagram.com and the processes discord and telegram.
 //
-// Os comandos aqui são uma camada fina sobre o pacote core, que concentra as
-// regras de negócio (as mesmas usadas pela API do daemon / GUI):
-//  1. Abre o serviço (newService)
-//  2. Chama a operação correspondente no core
-//  3. Exibe o resultado (erros são exibidos por Execute, em root.go)
+// These commands are a thin layer over the core package, which holds the
+// business rules (the same ones used by the daemon API / GUI):
+//  1. Open the service (newService)
+//  2. Call the matching core operation
+//  3. Print the result (errors are printed by Execute, in root.go)
 //
-// Todos os subcomandos ficam sob "open-turkey block":
-//   - open-turkey block create [nome]
-//   - open-turkey block add-site [bloco] [domínios...]
-//   - open-turkey block remove-site [bloco] [domínios...]
-//   - open-turkey block add-app [bloco] [processos...]
-//   - open-turkey block remove-app [bloco] [processos...]
+// All subcommands live under "open-turkey block":
+//   - open-turkey block create [name]
+//   - open-turkey block add-site [block] [domains...]
+//   - open-turkey block remove-site [block] [domains...]
+//   - open-turkey block add-app [block] [processes...]
+//   - open-turkey block remove-app [block] [processes...]
 //   - open-turkey block list
-//   - open-turkey block info [nome]
-//   - open-turkey block remove [nome]
-//   - open-turkey block schedule add|list|remove (ver schedule.go)
+//   - open-turkey block info [name]
+//   - open-turkey block remove [name]
+//   - open-turkey block schedule add|list|remove (see schedule.go)
 package cli
 
 import (
@@ -33,24 +33,24 @@ import (
 )
 
 // --------------------------------------------------------------------------
-// Abertura do banco e do serviço
+// Opening the database and the service
 // --------------------------------------------------------------------------
 
-// openDB abre a conexão com o banco de dados SQLite, criando o diretório pai
-// caso não exista (o SQLite cria o arquivo .db, mas não diretórios).
+// openDB opens the SQLite database, creating its parent directory if needed
+// (SQLite creates the .db file but not directories).
 func openDB() (*db.DB, error) {
 	dir := filepath.Dir(db.DefaultDBPath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		return nil, fmt.Errorf("erro ao criar diretório do banco de dados '%s': %w", dir, err)
+		return nil, fmt.Errorf("creating database directory '%s': %w", dir, err)
 	}
 	return db.OpenDB(db.DefaultDBPath)
 }
 
-// newService abre o banco e devolve o serviço do núcleo com as camadas reais
-// de bloqueio. A função close deve ser chamada ao final (defer).
+// newService opens the database and returns the core service wired to the
+// real blocking layers. closeFn must be called when done (defer).
 //
-// O CLI fala direto com o banco (e não com a API do daemon) de propósito:
-// assim ele continua funcionando mesmo se o daemon estiver parado.
+// The CLI talks to the database directly (not to the daemon API) on purpose,
+// so it keeps working even when the daemon is stopped.
 func newService() (svc *core.Service, closeFn func(), err error) {
 	database, err := openDB()
 	if err != nil {
@@ -59,7 +59,7 @@ func newService() (svc *core.Service, closeFn func(), err error) {
 	return core.New(database, core.SystemEnforcer{}), func() { database.Close() }, nil
 }
 
-// withService é um atalho para comandos que só precisam do serviço.
+// withService is a shortcut for commands that only need the service.
 func withService(fn func(svc *core.Service, args []string) error) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
 		svc, closeFn, err := newService()
@@ -72,90 +72,90 @@ func withService(fn func(svc *core.Service, args []string) error) func(*cobra.Co
 }
 
 // --------------------------------------------------------------------------
-// Comando pai: block
+// Parent command: block
 // --------------------------------------------------------------------------
 
 var blockCmd = &cobra.Command{
 	Use:   "block",
-	Short: "Gerenciar blocos de sites e aplicativos",
+	Short: "Manage blocks of sites and apps",
 }
 
-// Uso: open-turkey block create redes-sociais
+// Usage: open-turkey block create social
 var blockCreateCmd = &cobra.Command{
-	Use:   "create [nome]",
-	Short: "Criar um novo bloco",
+	Use:   "create [name]",
+	Short: "Create a new block",
 	Args:  cobra.ExactArgs(1),
 	RunE: withService(func(svc *core.Service, args []string) error {
 		if err := svc.CreateBlock(args[0]); err != nil {
 			return err
 		}
-		fmt.Printf("Bloco '%s' criado com sucesso.\n", args[0])
+		fmt.Printf("Block '%s' created.\n", args[0])
 		return nil
 	}),
 }
 
-// Uso: open-turkey block add-site redes-sociais facebook.com instagram.com
-// Os domínios são normalizados (URLs completas viram só o host).
+// Usage: open-turkey block add-site social facebook.com instagram.com
+// Domains are normalized (full URLs are reduced to their host).
 var blockAddSiteCmd = &cobra.Command{
-	Use:   "add-site [bloco] [domínios...]",
-	Short: "Adicionar sites a um bloco",
+	Use:   "add-site [block] [domains...]",
+	Short: "Add sites to a block",
 	Args:  cobra.MinimumNArgs(2),
 	RunE: withService(func(svc *core.Service, args []string) error {
 		if err := svc.AddSites(args[0], args[1:]); err != nil {
 			return err
 		}
-		fmt.Printf("Sites adicionados ao bloco '%s' com sucesso.\n", args[0])
+		fmt.Printf("Sites added to block '%s'.\n", args[0])
 		return nil
 	}),
 }
 
-// Uso: open-turkey block remove-site redes-sociais facebook.com
-// Permitido mesmo em blocos travados. Se o bloco ativo ficar vazio, é desativado.
+// Usage: open-turkey block remove-site social facebook.com
+// Allowed even on locked blocks. An active block left empty is deactivated.
 var blockRemoveSiteCmd = &cobra.Command{
-	Use:   "remove-site [bloco] [domínios...]",
-	Short: "Remover sites de um bloco",
+	Use:   "remove-site [block] [domains...]",
+	Short: "Remove sites from a block",
 	Args:  cobra.MinimumNArgs(2),
 	RunE: withService(func(svc *core.Service, args []string) error {
 		if err := svc.RemoveSites(args[0], args[1:]); err != nil {
 			return err
 		}
-		fmt.Printf("Sites removidos do bloco '%s' com sucesso.\n", args[0])
+		fmt.Printf("Sites removed from block '%s'.\n", args[0])
 		return nil
 	}),
 }
 
-// Uso: open-turkey block add-app redes-sociais discord telegram
+// Usage: open-turkey block add-app social discord telegram
 var blockAddAppCmd = &cobra.Command{
-	Use:   "add-app [bloco] [processos...]",
-	Short: "Adicionar aplicativos a um bloco",
+	Use:   "add-app [block] [processes...]",
+	Short: "Add apps to a block",
 	Args:  cobra.MinimumNArgs(2),
 	RunE: withService(func(svc *core.Service, args []string) error {
 		if err := svc.AddApps(args[0], args[1:]); err != nil {
 			return err
 		}
-		fmt.Printf("Aplicativos adicionados ao bloco '%s' com sucesso.\n", args[0])
+		fmt.Printf("Apps added to block '%s'.\n", args[0])
 		return nil
 	}),
 }
 
-// Uso: open-turkey block remove-app redes-sociais discord
+// Usage: open-turkey block remove-app social discord
 var blockRemoveAppCmd = &cobra.Command{
-	Use:   "remove-app [bloco] [processos...]",
-	Short: "Remover aplicativos de um bloco",
+	Use:   "remove-app [block] [processes...]",
+	Short: "Remove apps from a block",
 	Args:  cobra.MinimumNArgs(2),
 	RunE: withService(func(svc *core.Service, args []string) error {
 		if err := svc.RemoveApps(args[0], args[1:]); err != nil {
 			return err
 		}
-		fmt.Printf("Aplicativos removidos do bloco '%s' com sucesso.\n", args[0])
+		fmt.Printf("Apps removed from block '%s'.\n", args[0])
 		return nil
 	}),
 }
 
-// Uso: open-turkey block list
+// Usage: open-turkey block list
 var blockListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "Listar todos os blocos",
+	Short: "List all blocks",
 	Args:  cobra.NoArgs,
 	RunE: withService(func(svc *core.Service, args []string) error {
 		st, err := svc.Status()
@@ -163,10 +163,10 @@ var blockListCmd = &cobra.Command{
 			return err
 		}
 		if len(st.Blocks) == 0 {
-			fmt.Println("Nenhum bloco cadastrado.")
+			fmt.Println("No blocks yet.")
 			return nil
 		}
-		fmt.Printf("%-20s %-6s %-6s %s\n", "BLOCO", "SITES", "APPS", "CRIADO EM")
+		fmt.Printf("%-20s %-6s %-6s %s\n", "BLOCK", "SITES", "APPS", "CREATED")
 		for _, b := range st.Blocks {
 			fmt.Printf("%-20s %-6d %-6d %s\n", b.Name, b.SiteCount, b.AppCount, b.CreatedAt)
 		}
@@ -174,53 +174,53 @@ var blockListCmd = &cobra.Command{
 	}),
 }
 
-// Uso: open-turkey block info redes-sociais
+// Usage: open-turkey block info social
 var blockInfoCmd = &cobra.Command{
-	Use:   "info [nome]",
-	Short: "Mostrar detalhes de um bloco",
+	Use:   "info [name]",
+	Short: "Show block details",
 	Args:  cobra.ExactArgs(1),
 	RunE: withService(func(svc *core.Service, args []string) error {
 		b, err := svc.GetBlock(args[0])
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Bloco: %s\n", b.Name)
-		fmt.Printf("Criado em: %s\n", b.CreatedAt)
+		fmt.Printf("Block: %s\n", b.Name)
+		fmt.Printf("Created: %s\n", b.CreatedAt)
 
 		switch {
 		case b.Active && b.Locked:
-			fmt.Printf("Status: Ativo (Travado - %d caracteres)%s\n", b.LockChars, expirySuffix(b.ExpiresAt))
+			fmt.Printf("Status: Active (Locked - %d characters)%s\n", b.LockChars, expirySuffix(b.ExpiresAt))
 		case b.Active:
-			fmt.Printf("Status: Ativo%s\n", expirySuffix(b.ExpiresAt))
+			fmt.Printf("Status: Active%s\n", expirySuffix(b.ExpiresAt))
 		default:
-			fmt.Printf("Status: Inativo\n")
+			fmt.Printf("Status: Inactive\n")
 		}
 
 		fmt.Println()
-		printList("Sites bloqueados", b.Sites)
+		printList("Blocked sites", b.Sites)
 		fmt.Println()
-		printList("Aplicativos bloqueados", b.Apps)
+		printList("Blocked apps", b.Apps)
 		return nil
 	}),
 }
 
-// Uso: open-turkey block remove redes-sociais (o bloco precisa estar inativo)
+// Usage: open-turkey block remove social (the block must be inactive)
 var blockRemoveCmd = &cobra.Command{
-	Use:   "remove [nome]",
-	Short: "Remover um bloco",
+	Use:   "remove [name]",
+	Short: "Remove a block",
 	Args:  cobra.ExactArgs(1),
 	RunE: withService(func(svc *core.Service, args []string) error {
 		if err := svc.RemoveBlock(args[0]); err != nil {
 			return err
 		}
-		fmt.Printf("Bloco '%s' removido com sucesso.\n", args[0])
+		fmt.Printf("Block '%s' removed.\n", args[0])
 		return nil
 	}),
 }
 
 func printList(title string, items []string) {
 	if len(items) == 0 {
-		fmt.Printf("%s: nenhum\n", title)
+		fmt.Printf("%s: none\n", title)
 		return
 	}
 	fmt.Printf("%s:\n", title)

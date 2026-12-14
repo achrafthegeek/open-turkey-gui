@@ -1,19 +1,19 @@
-// control.go — Comandos de controle de blocos: start, stop, unlock, status.
+// control.go: block control commands (start, stop, unlock, status).
 //
-//	open-turkey start <bloco> [--lock] [--lock-chars N] [--for 90m]
-//	open-turkey stop <bloco>
-//	open-turkey unlock <bloco>
+//	open-turkey start <block> [--lock] [--lock-chars N] [--for 90m]
+//	open-turkey stop <block>
+//	open-turkey unlock <block>
 //	open-turkey status
 //
-// Ao ativar/desativar, o núcleo (internal/core) reaplica TODAS as camadas com
-// os domínios/apps de todos os blocos ativos — as camadas são globais (o
-// /etc/hosts tem UMA seção do Open Turkey), então é mais seguro recriar tudo.
+// On activation/deactivation, core (internal/core) reapplies ALL layers with
+// the domains/apps of every active block. The layers are global (/etc/hosts
+// has ONE Open Turkey section), so rebuilding everything is the safest option.
 //
-// O "lock" (trava) impede o "stop": o bloco só sai via "unlock", que exige
-// digitar uma string aleatória enorme. Isso cria atrito contra o impulso.
+// A lock prevents "stop": the block can only be released via "unlock", which
+// requires typing a long random string. This adds friction against impulse.
 //
-// Com "--for", o bloco tem prazo: o daemon o desativa sozinho quando o tempo
-// acaba (mesmo travado).
+// With "--for", the block has a deadline: the daemon deactivates it on its own
+// when time runs out (even if locked).
 package cli
 
 import (
@@ -27,14 +27,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Exemplos:
+// Examples:
 //
-//	open-turkey start redes-sociais
-//	open-turkey start redes-sociais --lock --lock-chars 500
-//	open-turkey start redes-sociais --for 2h
+//	open-turkey start social
+//	open-turkey start social --lock --lock-chars 500
+//	open-turkey start social --for 2h
 var startCmd = &cobra.Command{
-	Use:   "start [bloco]",
-	Short: "Ativar um bloco de bloqueio",
+	Use:   "start [block]",
+	Short: "Activate a block",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
@@ -43,10 +43,10 @@ var startCmd = &cobra.Command{
 		duration, _ := cmd.Flags().GetDuration("for")
 
 		if duration < 0 {
-			return fmt.Errorf("a duração (--for) não pode ser negativa")
+			return fmt.Errorf("duration (--for) cannot be negative")
 		}
 		if duration > 0 && duration < time.Second {
-			return fmt.Errorf("a duração (--for) deve ser de pelo menos 1s")
+			return fmt.Errorf("duration (--for) must be at least 1s")
 		}
 
 		svc, closeFn, err := newService()
@@ -63,40 +63,40 @@ var startCmd = &cobra.Command{
 			return err
 		}
 
-		msg := fmt.Sprintf("Bloco '%s' ativado com sucesso", name)
+		msg := fmt.Sprintf("Block '%s' activated", name)
 		if useLock {
 			if b, err := svc.GetBlock(name); err == nil {
 				lockChars = b.LockChars
 			}
-			msg += fmt.Sprintf(" [TRAVADO - %d chars para desbloquear]", lockChars)
+			msg += fmt.Sprintf(" [LOCKED - %d chars to unlock]", lockChars)
 		}
 		if duration > 0 {
-			msg += fmt.Sprintf(" [por %s, até %s]", duration, time.Now().Add(duration).Format("15:04"))
+			msg += fmt.Sprintf(" [for %s, until %s]", duration, time.Now().Add(duration).Format("15:04"))
 		}
 		fmt.Println(msg)
 		return nil
 	},
 }
 
-// Se o bloco estiver travado, o "stop" é recusado: use "unlock".
+// If the block is locked, "stop" is refused: use "unlock".
 var stopCmd = &cobra.Command{
-	Use:   "stop [bloco]",
-	Short: "Desativar um bloco de bloqueio",
+	Use:   "stop [block]",
+	Short: "Deactivate a block",
 	Args:  cobra.ExactArgs(1),
 	RunE: withService(func(svc *core.Service, args []string) error {
 		if err := svc.Stop(args[0]); err != nil {
 			return err
 		}
-		fmt.Printf("Bloco '%s' desativado com sucesso\n", args[0])
+		fmt.Printf("Block '%s' deactivated\n", args[0])
 		return nil
 	}),
 }
 
-// unlockCmd é a ÚNICA forma de desativar um bloco travado antes do prazo.
-// Foi projetado para ser chato e demorado de propósito.
+// unlockCmd is the ONLY way to deactivate a locked block before its deadline.
+// It is deliberately tedious and slow.
 var unlockCmd = &cobra.Command{
-	Use:   "unlock [bloco]",
-	Short: "Desbloquear um bloco travado via desafio de digitação",
+	Use:   "unlock [block]",
+	Short: "Unlock a locked block by completing a typing challenge",
 	Args:  cobra.ExactArgs(1),
 	RunE: withService(func(svc *core.Service, args []string) error {
 		name := args[0]
@@ -108,7 +108,7 @@ var unlockCmd = &cobra.Command{
 
 		input, err := promptChallenge(challenge)
 		if err != nil {
-			return fmt.Errorf("erro ao executar desafio de desbloqueio: %w", err)
+			return fmt.Errorf("running unlock challenge: %w", err)
 		}
 
 		res, err := svc.Unlock(name, challenge, input)
@@ -117,31 +117,31 @@ var unlockCmd = &cobra.Command{
 		}
 		if !res.OK {
 			printUnlockFailure(res)
-			fmt.Println("Desbloqueio falhou. O bloco permanece ativo e travado.")
+			fmt.Println("Unlock failed. The block remains active and locked.")
 			os.Exit(1)
 		}
 
 		fmt.Println()
-		fmt.Println("Desbloqueio autorizado! Desafio concluído com sucesso.")
-		fmt.Printf("Bloco '%s' desbloqueado e desativado com sucesso\n", name)
+		fmt.Println("Unlock granted! Challenge completed.")
+		fmt.Printf("Block '%s' unlocked and deactivated\n", name)
 		return nil
 	}),
 }
 
-// Exemplo de saída:
+// Sample output:
 //
-//	=== Status do Open Turkey ===
+//	=== Open Turkey Status ===
 //
-//	Blocos ativos:
-//	  redes-sociais [TRAVADO - 300 chars] [expira em 1h20m (15:30)]
+//	Active blocks:
+//	  social [LOCKED - 300 chars] [expires in 1h20m (15:30)]
 //
-//	Blocos inativos:
-//	  trabalho
+//	Inactive blocks:
+//	  work
 //
-//	Total: 2 blocos (1 ativos, 1 inativo)
+//	Total: 2 blocks (1 active, 1 inactive)
 var statusCmd = &cobra.Command{
 	Use:   "status",
-	Short: "Mostrar status de todos os blocos",
+	Short: "Show the status of all blocks",
 	Args:  cobra.NoArgs,
 	RunE: withService(func(svc *core.Service, args []string) error {
 		st, err := svc.Status()
@@ -149,34 +149,34 @@ var statusCmd = &cobra.Command{
 			return err
 		}
 		if len(st.Blocks) == 0 {
-			fmt.Println("Nenhum bloco cadastrado. Crie um com 'open-turkey block create'.")
+			fmt.Println("No blocks yet. Create one with 'open-turkey block create'.")
 			return nil
 		}
 
-		var ativos, inativos []string
+		var active, inactive []string
 		for _, b := range st.Blocks {
 			if !b.Active {
-				inativos = append(inativos, "  "+b.Name)
+				inactive = append(inactive, "  "+b.Name)
 				continue
 			}
 			line := "  " + b.Name
 			if b.Locked {
-				line += fmt.Sprintf(" [TRAVADO - %d chars]", b.LockChars)
+				line += fmt.Sprintf(" [LOCKED - %d chars]", b.LockChars)
 			}
 			if b.ExpiresAt != nil {
-				line += fmt.Sprintf(" [expira em %s (%s)]",
+				line += fmt.Sprintf(" [expires in %s (%s)]",
 					formatRemaining(time.Until(*b.ExpiresAt)), b.ExpiresAt.Local().Format("15:04"))
 			}
-			ativos = append(ativos, line)
+			active = append(active, line)
 		}
 
-		fmt.Println("=== Status do Open Turkey ===")
+		fmt.Println("=== Open Turkey Status ===")
 		fmt.Println()
-		printSection("Blocos ativos:", ativos)
+		printSection("Active blocks:", active)
 		fmt.Println()
-		printSection("Blocos inativos:", inativos)
+		printSection("Inactive blocks:", inactive)
 		fmt.Println()
-		fmt.Printf("Total: %d blocos (%d ativos, %d inativo)\n", len(st.Blocks), len(ativos), len(inativos))
+		fmt.Printf("Total: %d blocks (%d active, %d inactive)\n", len(st.Blocks), len(active), len(inactive))
 		return nil
 	}),
 }
@@ -184,7 +184,7 @@ var statusCmd = &cobra.Command{
 func printSection(title string, lines []string) {
 	fmt.Println(title)
 	if len(lines) == 0 {
-		fmt.Println("  (nenhum)")
+		fmt.Println("  (none)")
 		return
 	}
 	for _, l := range lines {
@@ -192,31 +192,32 @@ func printSection(title string, lines []string) {
 	}
 }
 
-// expirySuffix formata " (expira às 15:30)" para blocos com prazo.
+// expirySuffix formats " — expires in 1h20m (Jan 2 15:30)" for blocks with a
+// deadline.
 func expirySuffix(t *time.Time) string {
 	if t == nil {
 		return ""
 	}
-	return fmt.Sprintf(" — expira em %s (%s)", formatRemaining(time.Until(*t)), t.Local().Format("02/01 15:04"))
+	return fmt.Sprintf(" — expires in %s (%s)", formatRemaining(time.Until(*t)), t.Local().Format("Jan 2 15:04"))
 }
 
-// formatRemaining arredonda uma duração para exibição ("1h20m", "45s").
+// formatRemaining rounds a duration for display ("1h20m", "45s").
 func formatRemaining(d time.Duration) string {
 	if d < 0 {
 		d = 0
 	}
 	if d >= time.Minute {
 		d = d.Round(time.Minute)
-		s := d.String() // ex.: "1h20m0s"
+		s := d.String() // e.g. "1h20m0s"
 		return s[:len(s)-2]
 	}
 	return d.Round(time.Second).String()
 }
 
 func init() {
-	startCmd.Flags().Bool("lock", false, "Travar o bloco (requer desafio para desativar)")
-	startCmd.Flags().Int("lock-chars", lock.DefaultLockChars, "Quantidade de caracteres do desafio de desbloqueio")
-	startCmd.Flags().Duration("for", 0, "Desativar automaticamente após esse tempo (ex.: 25m, 2h, 1h30m)")
+	startCmd.Flags().Bool("lock", false, "Lock the block (deactivating requires a challenge)")
+	startCmd.Flags().Int("lock-chars", lock.DefaultLockChars, "Number of characters in the unlock challenge")
+	startCmd.Flags().Duration("for", 0, "Deactivate automatically after this long (e.g. 25m, 2h, 1h30m)")
 
 	rootCmd.AddCommand(startCmd)
 	rootCmd.AddCommand(stopCmd)

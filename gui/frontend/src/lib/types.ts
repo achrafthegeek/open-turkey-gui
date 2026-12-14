@@ -1,4 +1,4 @@
-// Espelha pkg/model (Go) e pkg/apps.
+// Mirrors pkg/model (Go) and pkg/apps.
 
 export interface BlockSummary {
   name: string;

@@ -6,25 +6,25 @@ import (
 	"github.com/brunodcdo/open-turkey/pkg/model"
 )
 
-// MinAppNameLen é o tamanho mínimo de um nome de processo bloqueado.
+// MinAppNameLen is the minimum length of a blocked process name.
 //
-// O bloqueio de apps compara o nome com /proc/<pid>/comm (igualdade) e também
-// verifica se ele aparece como SUBSTRING de qualquer argumento em
-// /proc/<pid>/cmdline (ver blocker.matchesBlockedProcess). Um nome curto como
-// "a" casaria com praticamente todos os processos do sistema.
+// App blocking compares the name against /proc/<pid>/comm (equality) and also
+// checks whether it appears as a SUBSTRING of any argument in
+// /proc/<pid>/cmdline (see blocker.matchesBlockedProcess). A short name like
+// "a" would match practically every process on the system.
 const MinAppNameLen = 3
 
-// protectedArgs são trechos de linha de comando de processos que nunca podem
-// ser mortos. Se o nome a bloquear for substring de algum deles, recusamos:
-// matar o daemon desligaria o bloqueio, e matar o compositor/sessão derrubaria
-// a área de trabalho inteira.
+// protectedArgs are command-line fragments of processes that must never be
+// killed. If the name to block is a substring of any of them, it is refused:
+// killing the daemon would turn blocking off, and killing the compositor or
+// session would bring down the whole desktop.
 var protectedArgs = []string{
-	// O próprio Open Turkey (daemon roda como "open-turkey-bin daemon").
+	// Open Turkey itself (the daemon runs as "open-turkey-bin daemon").
 	"/usr/local/bin/open-turkey-bin",
 	"/usr/local/bin/open-turkey",
 	"/usr/local/bin/open-turkey-gui",
 	"daemon",
-	// Sessão, compositor e serviços essenciais.
+	// Session, compositor and essential services.
 	"systemd", "dbus-daemon", "dbus-broker", "sudo", "login",
 	"kwin_wayland", "kwin_x11", "plasmashell", "ksmserver",
 	"gnome-shell", "mutter", "xwayland", "xorg",
@@ -32,18 +32,18 @@ var protectedArgs = []string{
 	"bash", "zsh", "fish",
 }
 
-// validateAppName verifica se um nome de processo é seguro para bloquear.
+// validateAppName checks whether a process name is safe to block.
 func validateAppName(name string) error {
 	n := strings.ToLower(strings.TrimSpace(name))
 	if len(n) < MinAppNameLen {
 		return newErr(model.ErrUnsafeAppName,
-			"nome de processo '%s' é curto demais (mínimo %d caracteres): casaria com processos demais",
+			"process name '%s' is too short (minimum %d characters): it would match too many processes",
 			name, MinAppNameLen)
 	}
 	for _, p := range protectedArgs {
 		if strings.Contains(p, n) {
 			return newErr(model.ErrUnsafeAppName,
-				"nome de processo '%s' casaria com um processo essencial ('%s') e não pode ser bloqueado",
+				"process name '%s' would match an essential process ('%s') and cannot be blocked",
 				name, p)
 		}
 	}

@@ -10,7 +10,7 @@ import (
 	"github.com/brunodcdo/open-turkey/pkg/model"
 )
 
-// fakeEnforcer registra o último estado aplicado em vez de mexer no sistema.
+// fakeEnforcer records the last applied state instead of touching the system.
 type fakeEnforcer struct {
 	domains, apps []string
 	applied       bool
@@ -48,7 +48,7 @@ func newTestService(t *testing.T) (*Service, *fakeEnforcer, *clock) {
 	t.Cleanup(func() { database.Close() })
 	enf := &fakeEnforcer{}
 	svc := New(database, enf)
-	c := &clock{t: time.Date(2026, 12, 14, 10, 0, 0, 0, time.Local)} // segunda-feira
+	c := &clock{t: time.Date(2026, 12, 14, 10, 0, 0, 0, time.Local)} // Monday
 	svc.now = c.now
 	return svc, enf, c
 }
@@ -63,7 +63,7 @@ func must(t *testing.T, err error) {
 func wantCode(t *testing.T, err error, code model.ErrorCode) {
 	t.Helper()
 	if got := CodeOf(err); got != code {
-		t.Fatalf("erro = %v (código %q), want código %q", err, got, code)
+		t.Fatalf("err = %v (code %q), want code %q", err, got, code)
 	}
 }
 
@@ -83,7 +83,7 @@ func TestStartStop(t *testing.T) {
 		t.Fatalf("sites = %v", b.Sites)
 	}
 	if enf.applies != 0 {
-		t.Fatal("bloco inativo não deveria aplicar camadas")
+		t.Fatal("inactive block should not apply layers")
 	}
 
 	must(t, svc.Start("social", model.StartRequest{}))
@@ -93,15 +93,15 @@ func TestStartStop(t *testing.T) {
 	wantCode(t, svc.Start("social", model.StartRequest{}), model.ErrAlreadyActive)
 	wantCode(t, svc.RemoveBlock("social"), model.ErrBlockActive)
 
-	// Adicionar site num bloco ativo reaplica na hora.
+	// Adding a site to an active block reapplies immediately.
 	must(t, svc.AddSites("social", []string{"x.com"}))
 	if len(enf.domains) != 3 {
-		t.Fatalf("domínios após add = %v", enf.domains)
+		t.Fatalf("domains after add = %v", enf.domains)
 	}
 
 	must(t, svc.Stop("social"))
 	if enf.applied {
-		t.Fatal("camadas deveriam ter sido removidas")
+		t.Fatal("layers should have been removed")
 	}
 	wantCode(t, svc.Stop("social"), model.ErrNotActive)
 	must(t, svc.RemoveBlock("social"))
@@ -124,32 +124,32 @@ func TestLockAndUnlock(t *testing.T) {
 		t.Fatalf("len(challenge) = %d", len(ch))
 	}
 
-	// Desafio de tamanho errado é recusado.
+	// A challenge of the wrong length is rejected.
 	_, err = svc.Unlock("b", "x", "x")
 	wantCode(t, err, model.ErrChallengeFailed)
 
 	res, err := svc.Unlock("b", ch, "wrong")
 	must(t, err)
 	if res.OK {
-		t.Fatal("unlock com texto errado deveria falhar")
+		t.Fatal("unlock with wrong text should fail")
 	}
 	if st, _ := svc.GetBlock("b"); !st.Active || !st.Locked {
-		t.Fatal("bloco deveria continuar ativo e travado")
+		t.Fatal("block should remain active and locked")
 	}
 
 	res, err = svc.Unlock("b", ch, ch)
 	must(t, err)
 	if !res.OK {
-		t.Fatalf("unlock correto falhou: %+v", res)
+		t.Fatalf("correct unlock failed: %+v", res)
 	}
 	if st, _ := svc.GetBlock("b"); st.Active {
-		t.Fatal("bloco deveria estar inativo")
+		t.Fatal("block should be inactive")
 	}
 	if enf.applied {
-		t.Fatal("camadas deveriam ter sido removidas")
+		t.Fatal("layers should have been removed")
 	}
 
-	// Lock sem lockChars usa o padrão.
+	// Lock without lockChars uses the default.
 	must(t, svc.Start("b", model.StartRequest{Lock: true}))
 	if st, _ := svc.GetBlock("b"); st.LockChars != 300 {
 		t.Fatalf("lockChars = %d", st.LockChars)
@@ -167,10 +167,10 @@ func TestRemoveLastItemDeactivates(t *testing.T) {
 	wantCode(t, svc.RemoveSites("b", []string{"missing.com"}), model.ErrNotFound)
 	must(t, svc.RemoveSites("b", []string{"a.com"}))
 	if st, _ := svc.GetBlock("b"); st.Active {
-		t.Fatal("bloco vazio deveria ser desativado")
+		t.Fatal("empty block should be deactivated")
 	}
 	if enf.applied {
-		t.Fatal("camadas deveriam ter sido removidas")
+		t.Fatal("layers should have been removed")
 	}
 }
 
@@ -190,20 +190,20 @@ func TestTimerExpires(t *testing.T) {
 	ev, err := svc.Enforce()
 	must(t, err)
 	if len(ev) != 0 || !enf.applied {
-		t.Fatalf("antes do prazo: eventos=%v applied=%v", ev, enf.applied)
+		t.Fatalf("before expiry: events=%v applied=%v", ev, enf.applied)
 	}
 
 	c.t = c.t.Add(31 * time.Second)
 	ev, err = svc.Enforce()
 	must(t, err)
 	if len(ev) != 1 {
-		t.Fatalf("eventos = %v", ev)
+		t.Fatalf("events = %v", ev)
 	}
 	if st, _ := svc.GetBlock("b"); st.Active {
-		t.Fatal("bloco deveria ter expirado")
+		t.Fatal("block should have expired")
 	}
 	if enf.applied {
-		t.Fatal("camadas deveriam ter sido removidas")
+		t.Fatal("layers should have been removed")
 	}
 }
 
@@ -219,7 +219,7 @@ func TestScheduleActivatesOncePerWindow(t *testing.T) {
 	_, err = svc.CreateSchedule(model.Schedule{Block: "nope", Days: model.Monday, StartMin: 0, EndMin: 60})
 	wantCode(t, err, model.ErrNotFound)
 
-	// Segunda 09:00–17:00; o relógio está em segunda 10:00.
+	// Monday 09:00–17:00; the clock is at Monday 10:00.
 	id, err := svc.CreateSchedule(model.Schedule{
 		Block: "work", Days: model.Weekdays, StartMin: 9 * 60, EndMin: 17 * 60, Locked: true,
 	})
@@ -229,17 +229,17 @@ func TestScheduleActivatesOncePerWindow(t *testing.T) {
 	must(t, err)
 	st, _ := svc.GetBlock("work")
 	if !st.Active || !st.Locked || st.LockChars != 300 {
-		t.Fatalf("bloco deveria estar ativo e travado: %+v", st)
+		t.Fatalf("block should be active and locked: %+v", st)
 	}
 	wantEnd := time.Date(2026, 12, 14, 17, 0, 0, 0, time.Local)
 	if st.ExpiresAt == nil || !st.ExpiresAt.Equal(wantEnd) {
 		t.Fatalf("expiresAt = %v, want %v", st.ExpiresAt, wantEnd)
 	}
 	if !enf.applied {
-		t.Fatal("camadas deveriam estar aplicadas")
+		t.Fatal("layers should be applied")
 	}
 
-	// Usuário destrava no meio da janela: não deve religar.
+	// User unlocks mid-window: it must not re-enable.
 	ch, _ := svc.NewChallenge("work")
 	if _, err := svc.Unlock("work", ch, ch); err != nil {
 		t.Fatal(err)
@@ -248,15 +248,15 @@ func TestScheduleActivatesOncePerWindow(t *testing.T) {
 	_, err = svc.Enforce()
 	must(t, err)
 	if st, _ := svc.GetBlock("work"); st.Active {
-		t.Fatal("agendamento não deveria religar na mesma janela")
+		t.Fatal("schedule should not re-enable within the same window")
 	}
 
-	// Fim da janela, e na terça 09:00 dispara de novo.
+	// Window ends, and on Tuesday 09:00 it fires again.
 	c.t = time.Date(2026, 12, 15, 9, 0, 0, 0, time.Local)
 	_, err = svc.Enforce()
 	must(t, err)
 	if st, _ := svc.GetBlock("work"); !st.Active {
-		t.Fatal("agendamento deveria ativar na janela seguinte")
+		t.Fatal("schedule should activate in the next window")
 	}
 
 	scs, err := svc.ListSchedules()
@@ -287,7 +287,7 @@ func TestScheduleExtendsTimer(t *testing.T) {
 
 func TestCurrentWindow(t *testing.T) {
 	loc := time.Local
-	fri := time.Date(2026, 12, 18, 0, 0, 0, 0, loc) // sexta
+	fri := time.Date(2026, 12, 18, 0, 0, 0, 0, loc) // Friday
 	at := func(day time.Time, h, m int) time.Time {
 		return time.Date(day.Year(), day.Month(), day.Day(), h, m, 0, 0, loc)
 	}
@@ -300,14 +300,14 @@ func TestCurrentWindow(t *testing.T) {
 		ok                 bool
 		wantStart, wantEnd time.Time
 	}{
-		{"dentro", model.Friday, 9 * 60, 17 * 60, at(fri, 10, 0), true, at(fri, 9, 0), at(fri, 17, 0)},
-		{"início inclusivo", model.Friday, 9 * 60, 17 * 60, at(fri, 9, 0), true, at(fri, 9, 0), at(fri, 17, 0)},
-		{"fim exclusivo", model.Friday, 9 * 60, 17 * 60, at(fri, 17, 0), false, time.Time{}, time.Time{}},
-		{"dia errado", model.Monday, 9 * 60, 17 * 60, at(fri, 10, 0), false, time.Time{}, time.Time{}},
-		{"meia-noite antes", model.Friday, 22 * 60, 6 * 60, at(fri, 23, 0), true, at(fri, 22, 0), at(sat, 6, 0)},
-		{"meia-noite depois", model.Friday, 22 * 60, 6 * 60, at(sat, 5, 59), true, at(fri, 22, 0), at(sat, 6, 0)},
-		{"meia-noite fora", model.Friday, 22 * 60, 6 * 60, at(sat, 6, 0), false, time.Time{}, time.Time{}},
-		{"sábado não marcado", model.Friday, 22 * 60, 6 * 60, at(sat, 23, 0), false, time.Time{}, time.Time{}},
+		{"inside", model.Friday, 9 * 60, 17 * 60, at(fri, 10, 0), true, at(fri, 9, 0), at(fri, 17, 0)},
+		{"start inclusive", model.Friday, 9 * 60, 17 * 60, at(fri, 9, 0), true, at(fri, 9, 0), at(fri, 17, 0)},
+		{"end exclusive", model.Friday, 9 * 60, 17 * 60, at(fri, 17, 0), false, time.Time{}, time.Time{}},
+		{"wrong day", model.Monday, 9 * 60, 17 * 60, at(fri, 10, 0), false, time.Time{}, time.Time{}},
+		{"midnight before", model.Friday, 22 * 60, 6 * 60, at(fri, 23, 0), true, at(fri, 22, 0), at(sat, 6, 0)},
+		{"midnight after", model.Friday, 22 * 60, 6 * 60, at(sat, 5, 59), true, at(fri, 22, 0), at(sat, 6, 0)},
+		{"midnight outside", model.Friday, 22 * 60, 6 * 60, at(sat, 6, 0), false, time.Time{}, time.Time{}},
+		{"saturday not selected", model.Friday, 22 * 60, 6 * 60, at(sat, 23, 0), false, time.Time{}, time.Time{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -335,17 +335,17 @@ func TestParseDays(t *testing.T) {
 		}
 	}
 	if _, err := ParseDays("funday"); err == nil {
-		t.Error("esperava erro para dia inválido")
+		t.Error("expected error for invalid day")
 	}
 	if FormatDays(model.Weekdays) != "mon-fri" || FormatDays(model.Monday|model.Friday) != "mon,fri" {
-		t.Error("FormatDays inesperado")
+		t.Error("unexpected FormatDays")
 	}
 }
 
 func TestValidateAppName(t *testing.T) {
 	for _, bad := range []string{"", "a", "vi", "turkey", "open-turkey-bin", "daemon", "plasma", "shell", "kwin"} {
 		if validateAppName(bad) == nil {
-			t.Errorf("validateAppName(%q) deveria falhar", bad)
+			t.Errorf("validateAppName(%q) should fail", bad)
 		}
 	}
 	for _, ok := range []string{"discord", "telegram-desktop", "steam", "com.discordapp.Discord", "vlc"} {

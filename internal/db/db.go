@@ -1,8 +1,8 @@
-// Package db fornece a camada de acesso ao banco de dados SQLite para o Open Turkey.
+// Package db provides the SQLite data-access layer for Open Turkey.
 //
-// Usamos o driver "modernc.org/sqlite" porque ele é uma implementação pura em Go,
-// ou seja, não precisa de CGo nem de bibliotecas C instaladas no sistema.
-// Isso facilita a compilação cruzada e a distribuição do binário final.
+// We use the "modernc.org/sqlite" driver because it is a pure Go
+// implementation: it needs neither CGo nor C libraries installed on the
+// system. That makes cross-compiling and distributing the final binary easy.
 package db
 
 import (
@@ -12,35 +12,35 @@ import (
 	"strings"
 	"time"
 
-	// Importamos o driver SQLite puro em Go. O underscore (_) na frente significa
-	// que não vamos chamar funções desse pacote diretamente — ele se registra
-	// sozinho como driver SQL quando é importado. É um padrão comum em Go.
+	// Pure Go SQLite driver. The blank import (_) means we never call this
+	// package directly — importing it registers it as a database/sql driver.
+	// This is a common Go pattern.
 	_ "modernc.org/sqlite"
 )
 
-// DefaultDBPath é o caminho padrão onde o banco de dados será armazenado.
-// Usamos /var/lib/ porque é o diretório padrão no Linux para dados persistentes
-// de aplicações (seguindo o Filesystem Hierarchy Standard — FHS).
+// DefaultDBPath is the default location of the database file.
+// /var/lib/ is the standard Linux directory for persistent application data
+// (per the Filesystem Hierarchy Standard — FHS).
 const DefaultDBPath = "/var/lib/open-turkey/open-turkey.db"
 
-// timeFormat é o formato usado para gravar datas (sempre em UTC) nas colunas
-// TEXT que adicionamos (expires_at). Esse formato ordena lexicograficamente,
-// então comparações "<=" em SQL funcionam corretamente.
+// timeFormat is the format used to store timestamps (always in UTC) in the
+// TEXT columns we added (expires_at). It sorts lexicographically, so "<="
+// comparisons in SQL work correctly.
 const timeFormat = "2006-01-02 15:04:05"
 
 // --------------------------------------------------------------------------
-// Erros classificados
+// Classified errors
 // --------------------------------------------------------------------------
 
-// ErrNotFound e ErrConflict permitem que as camadas de cima (core, API)
-// classifiquem erros com errors.Is sem depender do texto da mensagem.
+// ErrNotFound and ErrConflict let the upper layers (core, API) classify
+// errors with errors.Is without depending on the message text.
 var (
-	ErrNotFound = errors.New("não encontrado")
-	ErrConflict = errors.New("conflito")
+	ErrNotFound = errors.New("not found")
+	ErrConflict = errors.New("conflict")
 )
 
-// kindError mantém a mensagem original (em português, exibida pelo CLI)
-// e expõe a categoria via Unwrap().
+// kindError keeps the original, user-facing message (printed by the CLI)
+// and exposes the category via Unwrap().
 type kindError struct {
 	kind error
 	msg  string
@@ -58,18 +58,18 @@ func conflictf(format string, args ...any) error {
 }
 
 // --------------------------------------------------------------------------
-// Tipos (structs) — representam os dados que transitam entre o banco e o app
+// Types — the data that flows between the database and the app
 // --------------------------------------------------------------------------
 
-// DB encapsula a conexão com o banco de dados.
-// Encapsulamos em vez de expor *sql.DB diretamente para controlar quais
-// operações são permitidas e manter a interface pública limpa.
+// DB wraps the database connection.
+// We wrap it instead of exposing *sql.DB directly to control which
+// operations are allowed and keep the public interface clean.
 type DB struct {
 	conn *sql.DB
 }
 
-// Block representa um bloco na listagem geral.
-// SiteCount e AppCount evitam carregar todos os domínios/apps só para contar.
+// Block represents a block in the overview listing.
+// SiteCount and AppCount avoid loading every domain/app just to count them.
 type Block struct {
 	ID        int
 	Name      string
@@ -82,8 +82,8 @@ type Block struct {
 	ExpiresAt *time.Time
 }
 
-// BlockDetail traz todas as informações de um bloco específico,
-// incluindo as listas completas de sites e apps bloqueados.
+// BlockDetail holds everything about a single block, including the full
+// lists of blocked sites and apps.
 type BlockDetail struct {
 	ID        int
 	Name      string
@@ -92,12 +92,12 @@ type BlockDetail struct {
 	Active    bool
 	Locked    bool
 	LockChars int
-	ExpiresAt *time.Time // nil = sem prazo (até desativar manualmente)
+	ExpiresAt *time.Time // nil = no deadline (active until manually stopped)
 	CreatedAt string
 }
 
-// ActiveBlockDetail representa um bloco que está ativo no momento.
-// É usado pelo daemon para saber o que bloquear.
+// ActiveBlockDetail represents a currently active block.
+// The daemon uses it to know what to block.
 type ActiveBlockDetail struct {
 	BlockName string
 	Sites     []string
@@ -107,8 +107,8 @@ type ActiveBlockDetail struct {
 	ExpiresAt *time.Time
 }
 
-// Schedule é uma janela recorrente de ativação automática de um bloco.
-// Ver model.Schedule para a semântica de Days/StartMin/EndMin.
+// Schedule is a recurring window during which a block is activated
+// automatically. See model.Schedule for the semantics of Days/StartMin/EndMin.
 type Schedule struct {
 	ID        int64
 	BlockName string
@@ -117,27 +117,26 @@ type Schedule struct {
 	EndMin    int
 	Locked    bool
 	LockChars int
-	LastFired string // chave da última janela disparada (evita reativar após unlock)
+	LastFired string // key of the last fired window (prevents re-activating after an unlock)
 }
 
 // --------------------------------------------------------------------------
-// Migrations (esquema do banco)
+// Migrations (database schema)
 // --------------------------------------------------------------------------
 
-// migrations contém o SQL que cria as tabelas do banco.
-// Colocamos tudo numa única string porque é simples e direto.
+// migrations holds the SQL that creates the base tables.
+// Everything lives in a single string because it is simple and direct.
 //
-// Decisões de design do esquema:
-//   - blocks: tabela central. O campo "name" é UNIQUE para evitar blocos duplicados.
-//   - sites: domínios associados a um bloco. ON DELETE CASCADE garante que,
-//     ao apagar um bloco, seus sites são removidos automaticamente.
-//   - apps: processos associados a um bloco. Mesma lógica de CASCADE.
-//   - active_blocks: registra quais blocos estão ativos no momento.
-//     O campo "locked" indica se o usuário travou o bloco (não pode desativar fácil).
-//     O campo "lock_chars" armazena quantos caracteres aleatórios o usuário
-//     precisa digitar para destravar (mecanismo de "atrito" para evitar
-//     desativação impulsiva). block_id é UNIQUE porque um bloco só pode
-//     estar ativo uma vez.
+// Schema design decisions:
+//   - blocks: the central table. "name" is UNIQUE to prevent duplicate blocks.
+//   - sites: domains belonging to a block. ON DELETE CASCADE ensures that
+//     deleting a block automatically removes its sites.
+//   - apps: processes belonging to a block. Same CASCADE logic.
+//   - active_blocks: records which blocks are currently active.
+//     "locked" indicates the user locked the block (it can't be stopped easily).
+//     "lock_chars" stores how many random characters the user must type to
+//     unlock it (a friction mechanism against impulsive deactivation).
+//     block_id is UNIQUE because a block can only be active once.
 const migrations = `
 CREATE TABLE IF NOT EXISTS blocks (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -170,55 +169,56 @@ CREATE TABLE IF NOT EXISTS active_blocks (
 `
 
 // --------------------------------------------------------------------------
-// Abertura e fechamento do banco
+// Opening and closing the database
 // --------------------------------------------------------------------------
 
-// OpenDB abre (ou cria) o banco de dados SQLite no caminho fornecido.
+// OpenDB opens (or creates) the SQLite database at the given path.
 //
-// Passos importantes que acontecem aqui:
-//  1. Abrimos a conexão usando o driver "sqlite" (registrado pelo modernc.org/sqlite).
-//  2. Ativamos foreign keys — por padrão o SQLite NÃO aplica chaves estrangeiras!
-//     Sem esse PRAGMA, o ON DELETE CASCADE não funcionaria.
-//  3. Ativamos o modo WAL (Write-Ahead Logging) — isso permite leituras e escritas
-//     simultâneas sem travamentos. É muito melhor que o modo padrão (journal)
-//     para aplicações que leem e escrevem ao mesmo tempo (ex: daemon + CLI).
-//  4. Rodamos as migrations para garantir que as tabelas existam.
+// Important steps performed here:
+//  1. Open the connection with the "sqlite" driver (registered by modernc.org/sqlite).
+//  2. Enable foreign keys — SQLite does NOT enforce foreign keys by default!
+//     Without this PRAGMA, ON DELETE CASCADE would not work.
+//  3. Enable WAL (Write-Ahead Logging) mode — this allows concurrent reads
+//     and writes without locking. It is much better than the default
+//     (rollback journal) mode for apps that read and write at the same time
+//     (e.g. daemon + CLI).
+//  4. Run the migrations to make sure the tables exist.
 func OpenDB(dbPath string) (*DB, error) {
-	// "sqlite" é o nome do driver registrado pelo modernc.org/sqlite.
-	// O dbPath é o caminho do arquivo .db no disco.
+	// "sqlite" is the driver name registered by modernc.org/sqlite.
+	// dbPath is the path of the .db file on disk.
 	conn, err := sql.Open("sqlite", dbPath)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao abrir banco de dados em '%s': %w", dbPath, err)
+		return nil, fmt.Errorf("failed to open database at '%s': %w", dbPath, err)
 	}
 
-	// Verificamos se a conexão realmente funciona.
-	// sql.Open() não conecta de verdade — ele só valida os parâmetros.
-	// Ping() força uma conexão real.
+	// Check that the connection actually works.
+	// sql.Open() doesn't really connect — it only validates its arguments.
+	// Ping() forces a real connection.
 	if err := conn.Ping(); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("erro ao conectar ao banco de dados: %w", err)
+		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
 
-	// Ativamos chaves estrangeiras. Sem isso, o SQLite ignora FOREIGN KEY
-	// e o CASCADE não funciona. Esse é um dos "pegadinhas" mais comuns do SQLite.
+	// Enable foreign keys. Without this, SQLite ignores FOREIGN KEY and
+	// CASCADE does nothing. This is one of SQLite's most common gotchas.
 	if _, err := conn.Exec("PRAGMA foreign_keys = ON"); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("erro ao ativar chaves estrangeiras: %w", err)
+		return nil, fmt.Errorf("failed to enable foreign keys: %w", err)
 	}
 
-	// WAL (Write-Ahead Logging) permite que leituras aconteçam enquanto
-	// uma escrita está em andamento. No modo padrão (journal), o banco
-	// trava completamente durante escritas.
+	// WAL (Write-Ahead Logging) lets reads proceed while a write is in
+	// progress. In the default (rollback journal) mode, the database is
+	// locked entirely during writes.
 	if _, err := conn.Exec("PRAGMA journal_mode = WAL"); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("erro ao ativar modo WAL: %w", err)
+		return nil, fmt.Errorf("failed to enable WAL mode: %w", err)
 	}
 
-	// Rodamos as migrations para criar as tabelas caso não existam.
-	// "IF NOT EXISTS" garante que rodar isso várias vezes é seguro (idempotente).
+	// Run the migrations to create the tables if they don't exist.
+	// "IF NOT EXISTS" makes running this multiple times safe (idempotent).
 	if _, err := conn.Exec(migrations); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("erro ao criar tabelas do banco: %w", err)
+		return nil, fmt.Errorf("failed to create database tables: %w", err)
 	}
 
 	d := &DB{conn: conn}
@@ -230,77 +230,76 @@ func OpenDB(dbPath string) (*DB, error) {
 	return d, nil
 }
 
-// Close fecha a conexão com o banco de dados.
-// Sempre chame Close() quando terminar de usar o banco (defer db.Close()).
+// Close closes the database connection.
+// Always call Close() when you are done with the database (defer db.Close()).
 func (d *DB) Close() error {
 	if err := d.conn.Close(); err != nil {
-		return fmt.Errorf("erro ao fechar banco de dados: %w", err)
+		return fmt.Errorf("failed to close database: %w", err)
 	}
 	return nil
 }
 
 // --------------------------------------------------------------------------
-// CRUD de blocos
+// Block CRUD
 // --------------------------------------------------------------------------
 
-// CreateBlock cria um novo bloco com o nome fornecido.
-// O nome precisa ser único — se já existir, o banco retorna erro.
+// CreateBlock creates a new block with the given name.
+// The name must be unique — if it already exists, the database returns an error.
 func (d *DB) CreateBlock(name string) error {
 	_, err := d.conn.Exec("INSERT INTO blocks (name) VALUES (?)", name)
 	if err != nil {
-		// Se o erro for de UNIQUE constraint, damos uma mensagem mais clara.
+		// Turn a UNIQUE constraint violation into a clearer message.
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return conflictf("já existe um bloco com o nome '%s'", name)
+			return conflictf("a block named '%s' already exists", name)
 		}
-		return fmt.Errorf("erro ao criar bloco '%s': %w", name, err)
+		return fmt.Errorf("failed to create block '%s': %w", name, err)
 	}
 	return nil
 }
 
-// AddSites adiciona uma lista de domínios a um bloco existente.
+// AddSites adds a list of domains to an existing block.
 //
-// Usamos uma transação (tx) para garantir que ou TODOS os domínios são
-// inseridos, ou NENHUM é. Isso evita estados inconsistentes — por exemplo,
-// se o terceiro domínio falhar, os dois primeiros são desfeitos (rollback).
+// A transaction (tx) ensures that either ALL domains are inserted or NONE
+// are. This avoids inconsistent state — e.g. if the third domain fails, the
+// first two are rolled back.
 func (d *DB) AddSites(blockName string, domains []string) error {
-	// Primeiro, buscamos o ID do bloco pelo nome.
+	// First, look up the block ID by name.
 	blockID, err := d.getBlockID(blockName)
 	if err != nil {
 		return err
 	}
 
-	// Iniciamos uma transação.
 	tx, err := d.conn.Begin()
 	if err != nil {
-		return fmt.Errorf("erro ao iniciar transação: %w", err)
+		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	// defer tx.Rollback() é seguro mesmo se tx.Commit() já foi chamado.
-	// Se Commit() foi bem-sucedido, Rollback() simplesmente não faz nada.
+	// defer tx.Rollback() is safe even after tx.Commit() has been called:
+	// if Commit() succeeded, Rollback() is simply a no-op.
 	defer tx.Rollback()
 
-	// Preparamos o statement uma vez e reutilizamos para cada domínio.
-	// Isso é mais eficiente do que executar INSERT separadamente para cada um.
+	// Prepare the statement once and reuse it for every domain, which is
+	// more efficient than running a separate INSERT for each one.
 	stmt, err := tx.Prepare("INSERT INTO sites (block_id, domain) VALUES (?, ?)")
 	if err != nil {
-		return fmt.Errorf("erro ao preparar inserção de sites: %w", err)
+		return fmt.Errorf("failed to prepare site insert: %w", err)
 	}
 	defer stmt.Close()
 
 	for _, domain := range domains {
 		if _, err := stmt.Exec(blockID, domain); err != nil {
-			return fmt.Errorf("erro ao adicionar domínio '%s' ao bloco '%s': %w", domain, blockName, err)
+			return fmt.Errorf("failed to add domain '%s' to block '%s': %w", domain, blockName, err)
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("erro ao salvar sites do bloco '%s': %w", blockName, err)
+		return fmt.Errorf("failed to save sites for block '%s': %w", blockName, err)
 	}
 
 	return nil
 }
 
-// AddApps adiciona uma lista de nomes de processos a um bloco existente.
-// A lógica é idêntica à de AddSites — usamos transação pelo mesmo motivo.
+// AddApps adds a list of process names to an existing block.
+// The logic mirrors AddSites — a transaction is used for the same reason.
 func (d *DB) AddApps(blockName string, processNames []string) error {
 	blockID, err := d.getBlockID(blockName)
 	if err != nil {
@@ -309,32 +308,33 @@ func (d *DB) AddApps(blockName string, processNames []string) error {
 
 	tx, err := d.conn.Begin()
 	if err != nil {
-		return fmt.Errorf("erro ao iniciar transação: %w", err)
+		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback()
 
 	stmt, err := tx.Prepare("INSERT INTO apps (block_id, process_name) VALUES (?, ?)")
 	if err != nil {
-		return fmt.Errorf("erro ao preparar inserção de apps: %w", err)
+		return fmt.Errorf("failed to prepare app insert: %w", err)
 	}
 	defer stmt.Close()
 
 	for _, name := range processNames {
 		if _, err := stmt.Exec(blockID, name); err != nil {
-			return fmt.Errorf("erro ao adicionar processo '%s' ao bloco '%s': %w", name, blockName, err)
+			return fmt.Errorf("failed to add process '%s' to block '%s': %w", name, blockName, err)
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("erro ao salvar apps do bloco '%s': %w", blockName, err)
+		return fmt.Errorf("failed to save apps for block '%s': %w", blockName, err)
 	}
 
 	return nil
 }
 
-// RemoveSites remove uma lista de domínios de um bloco existente.
+// RemoveSites removes a list of domains from an existing block.
 //
-// A operação é idempotente: se um domínio não existir no bloco, ele é ignorado.
+// The whole operation runs in a transaction: if any domain is not in the
+// block, a not-found error is returned and nothing is removed.
 func (d *DB) RemoveSites(blockName string, domains []string) error {
 	blockID, err := d.getBlockID(blockName)
 	if err != nil {
@@ -343,40 +343,41 @@ func (d *DB) RemoveSites(blockName string, domains []string) error {
 
 	tx, err := d.conn.Begin()
 	if err != nil {
-		return fmt.Errorf("erro ao iniciar transação: %w", err)
+		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback()
 
 	stmt, err := tx.Prepare("DELETE FROM sites WHERE block_id = ? AND domain = ?")
 	if err != nil {
-		return fmt.Errorf("erro ao preparar remoção de sites: %w", err)
+		return fmt.Errorf("failed to prepare site removal: %w", err)
 	}
 	defer stmt.Close()
 
 	for _, domain := range domains {
 		result, err := stmt.Exec(blockID, domain)
 		if err != nil {
-			return fmt.Errorf("erro ao remover domínio '%s' do bloco '%s': %w", domain, blockName, err)
+			return fmt.Errorf("failed to remove domain '%s' from block '%s': %w", domain, blockName, err)
 		}
 		rowsAffected, err := result.RowsAffected()
 		if err != nil {
-			return fmt.Errorf("erro ao verificar remoção do domínio '%s': %w", domain, err)
+			return fmt.Errorf("failed to verify removal of domain '%s': %w", domain, err)
 		}
 		if rowsAffected == 0 {
-			return notFoundf("domínio '%s' não encontrado no bloco '%s'", domain, blockName)
+			return notFoundf("domain '%s' not found in block '%s'", domain, blockName)
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("erro ao salvar remoção de sites do bloco '%s': %w", blockName, err)
+		return fmt.Errorf("failed to save site removal for block '%s': %w", blockName, err)
 	}
 
 	return nil
 }
 
-// RemoveApps remove uma lista de nomes de processos de um bloco existente.
+// RemoveApps removes a list of process names from an existing block.
 //
-// A operação é idempotente: se um processo não existir no bloco, ele é ignorado.
+// The whole operation runs in a transaction: if any process is not in the
+// block, a not-found error is returned and nothing is removed.
 func (d *DB) RemoveApps(blockName string, processNames []string) error {
 	blockID, err := d.getBlockID(blockName)
 	if err != nil {
@@ -385,42 +386,42 @@ func (d *DB) RemoveApps(blockName string, processNames []string) error {
 
 	tx, err := d.conn.Begin()
 	if err != nil {
-		return fmt.Errorf("erro ao iniciar transação: %w", err)
+		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback()
 
 	stmt, err := tx.Prepare("DELETE FROM apps WHERE block_id = ? AND process_name = ?")
 	if err != nil {
-		return fmt.Errorf("erro ao preparar remoção de apps: %w", err)
+		return fmt.Errorf("failed to prepare app removal: %w", err)
 	}
 	defer stmt.Close()
 
 	for _, name := range processNames {
 		result, err := stmt.Exec(blockID, name)
 		if err != nil {
-			return fmt.Errorf("erro ao remover processo '%s' do bloco '%s': %w", name, blockName, err)
+			return fmt.Errorf("failed to remove process '%s' from block '%s': %w", name, blockName, err)
 		}
 		rowsAffected, err := result.RowsAffected()
 		if err != nil {
-			return fmt.Errorf("erro ao verificar remoção do processo '%s': %w", name, err)
+			return fmt.Errorf("failed to verify removal of process '%s': %w", name, err)
 		}
 		if rowsAffected == 0 {
-			return notFoundf("processo '%s' não encontrado no bloco '%s'", name, blockName)
+			return notFoundf("process '%s' not found in block '%s'", name, blockName)
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("erro ao salvar remoção de apps do bloco '%s': %w", blockName, err)
+		return fmt.Errorf("failed to save app removal for block '%s': %w", blockName, err)
 	}
 
 	return nil
 }
 
-// ListBlocks retorna todos os blocos cadastrados com a contagem de sites e apps.
+// ListBlocks returns every block along with its site and app counts.
 //
-// Usamos LEFT JOIN + COUNT(DISTINCT ...) para buscar tudo numa única query.
-// LEFT JOIN garante que blocos sem sites ou apps também apareçam (com contagem 0).
-// DISTINCT evita contagem duplicada quando há múltiplos joins.
+// LEFT JOIN + COUNT(DISTINCT ...) fetches everything in a single query.
+// LEFT JOIN makes blocks without sites or apps show up too (with count 0).
+// DISTINCT prevents double counting caused by the multiple joins.
 func (d *DB) ListBlocks() ([]Block, error) {
 	query := `
 		SELECT
@@ -443,10 +444,10 @@ func (d *DB) ListBlocks() ([]Block, error) {
 
 	rows, err := d.conn.Query(query)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao listar blocos: %w", err)
+		return nil, fmt.Errorf("failed to list blocks: %w", err)
 	}
-	// defer rows.Close() é obrigatório para liberar os recursos do cursor.
-	// Sem isso, a conexão pode ficar "presa" e causar deadlocks.
+	// defer rows.Close() is required to release the cursor's resources.
+	// Without it, the connection can stay "stuck" and cause deadlocks.
 	defer rows.Close()
 
 	var blocks []Block
@@ -454,24 +455,24 @@ func (d *DB) ListBlocks() ([]Block, error) {
 		var b Block
 		if err := rows.Scan(&b.ID, &b.Name, &b.SiteCount, &b.AppCount, &b.CreatedAt,
 			&b.Active, &b.Locked, &b.LockChars, scanTime(&b.ExpiresAt)); err != nil {
-			return nil, fmt.Errorf("erro ao ler dados do bloco: %w", err)
+			return nil, fmt.Errorf("failed to read block row: %w", err)
 		}
 		blocks = append(blocks, b)
 	}
 
-	// rows.Err() verifica se houve algum erro durante a iteração.
-	// É diferente do erro retornado por rows.Next() — cobre erros de rede, etc.
+	// rows.Err() reports any error that happened during iteration, which
+	// rows.Next() alone doesn't surface (I/O errors, etc.).
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("erro ao iterar blocos: %w", err)
+		return nil, fmt.Errorf("failed to iterate blocks: %w", err)
 	}
 
 	return blocks, nil
 }
 
-// GetBlock retorna os detalhes completos de um bloco: sites, apps, estado de ativação.
+// GetBlock returns the full details of a block: sites, apps, activation state.
 func (d *DB) GetBlock(name string) (*BlockDetail, error) {
-	// Buscamos os dados básicos do bloco + informações de ativação (se houver).
-	// LEFT JOIN com active_blocks porque o bloco pode não estar ativo.
+	// Fetch the block's basic data plus activation info (if any).
+	// LEFT JOIN with active_blocks because the block may not be active.
 	var detail BlockDetail
 	err := d.conn.QueryRow(`
 		SELECT
@@ -495,19 +496,17 @@ func (d *DB) GetBlock(name string) (*BlockDetail, error) {
 		scanTime(&detail.ExpiresAt),
 	)
 	if err == sql.ErrNoRows {
-		return nil, notFoundf("bloco '%s' não encontrado", name)
+		return nil, notFoundf("block '%s' not found", name)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("erro ao buscar bloco '%s': %w", name, err)
+		return nil, fmt.Errorf("failed to look up block '%s': %w", name, err)
 	}
 
-	// Buscamos os sites do bloco.
 	detail.Sites, err = d.getBlockSites(detail.ID)
 	if err != nil {
 		return nil, err
 	}
 
-	// Buscamos os apps do bloco.
 	detail.Apps, err = d.getBlockApps(detail.ID)
 	if err != nil {
 		return nil, err
@@ -516,51 +515,49 @@ func (d *DB) GetBlock(name string) (*BlockDetail, error) {
 	return &detail, nil
 }
 
-// RemoveBlock apaga um bloco pelo nome.
-// Se o bloco estiver ativo, a remoção é impedida — o usuário precisa
-// desativar antes de remover. Isso evita remoção acidental enquanto
-// o bloqueio está em vigor.
+// RemoveBlock deletes a block by name.
+// Removing an active block is refused — the user must stop it first. This
+// prevents accidental removal while the block is in effect.
 func (d *DB) RemoveBlock(name string) error {
-	// Verificamos se o bloco está ativo antes de tentar remover.
 	active, err := d.IsBlockActive(name)
 	if err != nil {
 		return err
 	}
 	if active {
-		return conflictf("não é possível remover o bloco '%s' porque ele está ativo. Desative-o primeiro", name)
+		return conflictf("cannot remove block '%s' because it is active. Stop it first", name)
 	}
 
 	result, err := d.conn.Exec("DELETE FROM blocks WHERE name = ?", name)
 	if err != nil {
-		return fmt.Errorf("erro ao remover bloco '%s': %w", name, err)
+		return fmt.Errorf("failed to remove block '%s': %w", name, err)
 	}
 
-	// Verificamos se alguma linha foi realmente apagada.
-	// Se RowsAffected() == 0, o bloco não existia.
+	// Check whether a row was actually deleted.
+	// RowsAffected() == 0 means the block didn't exist.
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("erro ao verificar remoção do bloco '%s': %w", name, err)
+		return fmt.Errorf("failed to verify removal of block '%s': %w", name, err)
 	}
 	if rowsAffected == 0 {
-		return notFoundf("bloco '%s' não encontrado", name)
+		return notFoundf("block '%s' not found", name)
 	}
 
 	return nil
 }
 
 // --------------------------------------------------------------------------
-// Ativação e desativação de blocos
+// Activating and deactivating blocks
 // --------------------------------------------------------------------------
 
-// ActivateBlock marca um bloco como ativo. Isso faz com que os sites e apps
-// desse bloco passem a ser bloqueados pelo daemon.
+// ActivateBlock marks a block as active, so the daemon starts blocking its
+// sites and apps.
 //
-// Parâmetros:
-//   - locked: se true, o bloco não pode ser desativado facilmente.
-//   - lockChars: quantos caracteres aleatórios o usuário precisa digitar
-//     para desbloquear. Quanto mais caracteres, mais "atrito" para desativar.
-//   - expiresAt: quando o bloco deve ser desativado automaticamente pelo
-//     daemon. nil = sem prazo.
+// Parameters:
+//   - locked: if true, the block cannot be deactivated easily.
+//   - lockChars: how many random characters the user must type to unlock.
+//     More characters means more friction to deactivate.
+//   - expiresAt: when the daemon should deactivate the block automatically.
+//     nil = no deadline.
 func (d *DB) ActivateBlock(name string, locked bool, lockChars int, expiresAt *time.Time) error {
 	blockID, err := d.getBlockID(name)
 	if err != nil {
@@ -572,18 +569,18 @@ func (d *DB) ActivateBlock(name string, locked bool, lockChars int, expiresAt *t
 		blockID, locked, lockChars, formatTime(expiresAt),
 	)
 	if err != nil {
-		// Se o bloco já está ativo, block_id UNIQUE vai causar erro.
+		// If the block is already active, the UNIQUE block_id constraint fails.
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return conflictf("bloco '%s' já está ativo", name)
+			return conflictf("block '%s' is already active", name)
 		}
-		return fmt.Errorf("erro ao ativar bloco '%s': %w", name, err)
+		return fmt.Errorf("failed to activate block '%s': %w", name, err)
 	}
 
 	return nil
 }
 
-// DeactivateBlock remove o bloco da tabela de blocos ativos.
-// Se o bloco não estiver ativo, retorna erro.
+// DeactivateBlock removes the block from the active blocks table.
+// Returns an error if the block is not active.
 func (d *DB) DeactivateBlock(name string) error {
 	blockID, err := d.getBlockID(name)
 	if err != nil {
@@ -592,21 +589,21 @@ func (d *DB) DeactivateBlock(name string) error {
 
 	result, err := d.conn.Exec("DELETE FROM active_blocks WHERE block_id = ?", blockID)
 	if err != nil {
-		return fmt.Errorf("erro ao desativar bloco '%s': %w", name, err)
+		return fmt.Errorf("failed to deactivate block '%s': %w", name, err)
 	}
 
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("erro ao verificar desativação do bloco '%s': %w", name, err)
+		return fmt.Errorf("failed to verify deactivation of block '%s': %w", name, err)
 	}
 	if rowsAffected == 0 {
-		return conflictf("bloco '%s' não está ativo", name)
+		return conflictf("block '%s' is not active", name)
 	}
 
 	return nil
 }
 
-// IsBlockActive verifica se um bloco está ativo no momento.
+// IsBlockActive reports whether a block is currently active.
 func (d *DB) IsBlockActive(name string) (bool, error) {
 	var count int
 	err := d.conn.QueryRow(`
@@ -615,13 +612,13 @@ func (d *DB) IsBlockActive(name string) (bool, error) {
 		WHERE b.name = ?
 	`, name).Scan(&count)
 	if err != nil {
-		return false, fmt.Errorf("erro ao verificar se bloco '%s' está ativo: %w", name, err)
+		return false, fmt.Errorf("failed to check whether block '%s' is active: %w", name, err)
 	}
 	return count > 0, nil
 }
 
-// IsBlockLocked verifica se um bloco ativo está travado.
-// Se o bloco não estiver ativo, retorna false (não está travado).
+// IsBlockLocked reports whether an active block is locked.
+// If the block is not active, it returns false (not locked).
 func (d *DB) IsBlockLocked(name string) (bool, error) {
 	var locked bool
 	err := d.conn.QueryRow(`
@@ -630,21 +627,21 @@ func (d *DB) IsBlockLocked(name string) (bool, error) {
 		WHERE b.name = ?
 	`, name).Scan(&locked)
 	if err == sql.ErrNoRows {
-		// Se não está ativo, não está travado.
+		// Not active means not locked.
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("erro ao verificar se bloco '%s' está travado: %w", name, err)
+		return false, fmt.Errorf("failed to check whether block '%s' is locked: %w", name, err)
 	}
 	return locked, nil
 }
 
 // --------------------------------------------------------------------------
-// Consultas para o daemon (bloqueios ativos)
+// Daemon queries (active blocks)
 // --------------------------------------------------------------------------
 
-// GetActiveBlocks retorna todos os blocos ativos com seus sites e apps.
-// O daemon usa isso para saber o que bloquear.
+// GetActiveBlocks returns every active block with its sites and apps.
+// The daemon uses it to know what to block.
 func (d *DB) GetActiveBlocks() ([]ActiveBlockDetail, error) {
 	rows, err := d.conn.Query(`
 		SELECT b.id, b.name, ab.locked, ab.lock_chars, ab.expires_at
@@ -652,7 +649,7 @@ func (d *DB) GetActiveBlocks() ([]ActiveBlockDetail, error) {
 		JOIN blocks b ON b.id = ab.block_id
 	`)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao buscar blocos ativos: %w", err)
+		return nil, fmt.Errorf("failed to fetch active blocks: %w", err)
 	}
 	defer rows.Close()
 
@@ -662,10 +659,10 @@ func (d *DB) GetActiveBlocks() ([]ActiveBlockDetail, error) {
 		var abd ActiveBlockDetail
 
 		if err := rows.Scan(&blockID, &abd.BlockName, &abd.Locked, &abd.LockChars, scanTime(&abd.ExpiresAt)); err != nil {
-			return nil, fmt.Errorf("erro ao ler bloco ativo: %w", err)
+			return nil, fmt.Errorf("failed to read active block: %w", err)
 		}
 
-		// Para cada bloco ativo, buscamos seus sites e apps.
+		// For each active block, fetch its sites and apps.
 		abd.Sites, err = d.getBlockSites(blockID)
 		if err != nil {
 			return nil, err
@@ -680,16 +677,16 @@ func (d *DB) GetActiveBlocks() ([]ActiveBlockDetail, error) {
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("erro ao iterar blocos ativos: %w", err)
+		return nil, fmt.Errorf("failed to iterate active blocks: %w", err)
 	}
 
 	return activeBlocks, nil
 }
 
-// GetAllBlockedDomains retorna todos os domínios de todos os blocos ativos.
-// O daemon usa isso para atualizar o /etc/hosts ou o firewall.
-// Retornamos uma lista "achatada" (flat) porque o daemon não precisa
-// saber a qual bloco cada domínio pertence — só precisa da lista completa.
+// GetAllBlockedDomains returns every domain from every active block.
+// The daemon uses it to update /etc/hosts and the firewall.
+// The list is flat because the daemon doesn't need to know which block each
+// domain belongs to — only the complete list.
 func (d *DB) GetAllBlockedDomains() ([]string, error) {
 	rows, err := d.conn.Query(`
 		SELECT DISTINCT s.domain
@@ -698,7 +695,7 @@ func (d *DB) GetAllBlockedDomains() ([]string, error) {
 		ORDER BY s.domain
 	`)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao buscar domínios bloqueados: %w", err)
+		return nil, fmt.Errorf("failed to fetch blocked domains: %w", err)
 	}
 	defer rows.Close()
 
@@ -706,20 +703,20 @@ func (d *DB) GetAllBlockedDomains() ([]string, error) {
 	for rows.Next() {
 		var domain string
 		if err := rows.Scan(&domain); err != nil {
-			return nil, fmt.Errorf("erro ao ler domínio bloqueado: %w", err)
+			return nil, fmt.Errorf("failed to read blocked domain: %w", err)
 		}
 		domains = append(domains, domain)
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("erro ao iterar domínios bloqueados: %w", err)
+		return nil, fmt.Errorf("failed to iterate blocked domains: %w", err)
 	}
 
 	return domains, nil
 }
 
-// GetAllBlockedApps retorna todos os nomes de processos de todos os blocos ativos.
-// O daemon usa isso para matar processos que o usuário quer bloquear.
+// GetAllBlockedApps returns every process name from every active block.
+// The daemon uses it to kill the processes the user wants blocked.
 func (d *DB) GetAllBlockedApps() ([]string, error) {
 	rows, err := d.conn.Query(`
 		SELECT DISTINCT a.process_name
@@ -728,7 +725,7 @@ func (d *DB) GetAllBlockedApps() ([]string, error) {
 		ORDER BY a.process_name
 	`)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao buscar apps bloqueados: %w", err)
+		return nil, fmt.Errorf("failed to fetch blocked apps: %w", err)
 	}
 	defer rows.Close()
 
@@ -736,20 +733,21 @@ func (d *DB) GetAllBlockedApps() ([]string, error) {
 	for rows.Next() {
 		var app string
 		if err := rows.Scan(&app); err != nil {
-			return nil, fmt.Errorf("erro ao ler app bloqueado: %w", err)
+			return nil, fmt.Errorf("failed to read blocked app: %w", err)
 		}
 		apps = append(apps, app)
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("erro ao iterar apps bloqueados: %w", err)
+		return nil, fmt.Errorf("failed to iterate blocked apps: %w", err)
 	}
 
 	return apps, nil
 }
 
-// DeactivateExpired desativa todos os blocos cujo prazo (expires_at) já passou.
-// Retorna os nomes dos blocos desativados. Chamado pelo daemon a cada ciclo.
+// DeactivateExpired deactivates every block whose deadline (expires_at) has
+// passed. Returns the names of the deactivated blocks. Called by the daemon
+// on every cycle.
 func (d *DB) DeactivateExpired(now time.Time) ([]string, error) {
 	cutoff := now.UTC().Format(timeFormat)
 
@@ -759,20 +757,20 @@ func (d *DB) DeactivateExpired(now time.Time) ([]string, error) {
 		WHERE ab.expires_at IS NOT NULL AND ab.expires_at <= ?
 	`, cutoff)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao buscar blocos expirados: %w", err)
+		return nil, fmt.Errorf("failed to fetch expired blocks: %w", err)
 	}
 	var names []string
 	for rows.Next() {
 		var n string
 		if err := rows.Scan(&n); err != nil {
 			rows.Close()
-			return nil, fmt.Errorf("erro ao ler bloco expirado: %w", err)
+			return nil, fmt.Errorf("failed to read expired block: %w", err)
 		}
 		names = append(names, n)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("erro ao iterar blocos expirados: %w", err)
+		return nil, fmt.Errorf("failed to iterate expired blocks: %w", err)
 	}
 	if len(names) == 0 {
 		return nil, nil
@@ -781,14 +779,15 @@ func (d *DB) DeactivateExpired(now time.Time) ([]string, error) {
 	if _, err := d.conn.Exec(
 		"DELETE FROM active_blocks WHERE expires_at IS NOT NULL AND expires_at <= ?", cutoff,
 	); err != nil {
-		return nil, fmt.Errorf("erro ao desativar blocos expirados: %w", err)
+		return nil, fmt.Errorf("failed to deactivate expired blocks: %w", err)
 	}
 	return names, nil
 }
 
-// ExtendExpiry adia o prazo de um bloco ativo para "until", se o prazo atual
-// for anterior. Blocos sem prazo (expires_at NULL) não são alterados — eles
-// já ficam ativos indefinidamente. Retorna true se algo mudou.
+// ExtendExpiry pushes an active block's deadline out to "until" if the
+// current deadline is earlier. Blocks without a deadline (expires_at NULL)
+// are left untouched — they already stay active indefinitely. Returns true
+// if anything changed.
 func (d *DB) ExtendExpiry(name string, until time.Time) (bool, error) {
 	blockID, err := d.getBlockID(name)
 	if err != nil {
@@ -800,17 +799,17 @@ func (d *DB) ExtendExpiry(name string, until time.Time) (bool, error) {
 		WHERE block_id = ? AND expires_at IS NOT NULL AND expires_at < ?
 	`, t, blockID, t)
 	if err != nil {
-		return false, fmt.Errorf("erro ao estender prazo do bloco '%s': %w", name, err)
+		return false, fmt.Errorf("failed to extend deadline of block '%s': %w", name, err)
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
 }
 
 // --------------------------------------------------------------------------
-// Agendamentos (schedules)
+// Schedules
 // --------------------------------------------------------------------------
 
-// CreateSchedule cria um agendamento para o bloco informado e retorna o ID.
+// CreateSchedule creates a schedule for the given block and returns its ID.
 func (d *DB) CreateSchedule(s Schedule) (int64, error) {
 	blockID, err := d.getBlockID(s.BlockName)
 	if err != nil {
@@ -821,12 +820,12 @@ func (d *DB) CreateSchedule(s Schedule) (int64, error) {
 		VALUES (?, ?, ?, ?, ?, ?)
 	`, blockID, s.Days, s.StartMin, s.EndMin, s.Locked, s.LockChars)
 	if err != nil {
-		return 0, fmt.Errorf("erro ao criar agendamento: %w", err)
+		return 0, fmt.Errorf("failed to create schedule: %w", err)
 	}
 	return res.LastInsertId()
 }
 
-// ListSchedules retorna todos os agendamentos, ordenados por bloco e horário.
+// ListSchedules returns every schedule, ordered by block and start time.
 func (d *DB) ListSchedules() ([]Schedule, error) {
 	rows, err := d.conn.Query(`
 		SELECT s.id, b.name, s.days, s.start_min, s.end_min, s.locked, s.lock_chars,
@@ -836,7 +835,7 @@ func (d *DB) ListSchedules() ([]Schedule, error) {
 		ORDER BY b.name, s.start_min, s.id
 	`)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao listar agendamentos: %w", err)
+		return nil, fmt.Errorf("failed to list schedules: %w", err)
 	}
 	defer rows.Close()
 
@@ -845,52 +844,52 @@ func (d *DB) ListSchedules() ([]Schedule, error) {
 		var s Schedule
 		if err := rows.Scan(&s.ID, &s.BlockName, &s.Days, &s.StartMin, &s.EndMin,
 			&s.Locked, &s.LockChars, &s.LastFired); err != nil {
-			return nil, fmt.Errorf("erro ao ler agendamento: %w", err)
+			return nil, fmt.Errorf("failed to read schedule: %w", err)
 		}
 		out = append(out, s)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("erro ao iterar agendamentos: %w", err)
+		return nil, fmt.Errorf("failed to iterate schedules: %w", err)
 	}
 	return out, nil
 }
 
-// DeleteSchedule remove um agendamento pelo ID.
+// DeleteSchedule removes a schedule by ID.
 func (d *DB) DeleteSchedule(id int64) error {
 	res, err := d.conn.Exec("DELETE FROM schedules WHERE id = ?", id)
 	if err != nil {
-		return fmt.Errorf("erro ao remover agendamento %d: %w", id, err)
+		return fmt.Errorf("failed to remove schedule %d: %w", id, err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return notFoundf("agendamento %d não encontrado", id)
+		return notFoundf("schedule %d not found", id)
 	}
 	return nil
 }
 
-// SetScheduleLastFired registra qual janela do agendamento já foi disparada.
+// SetScheduleLastFired records which window of the schedule has already fired.
 func (d *DB) SetScheduleLastFired(id int64, key string) error {
 	if _, err := d.conn.Exec("UPDATE schedules SET last_fired = ? WHERE id = ?", key, id); err != nil {
-		return fmt.Errorf("erro ao atualizar agendamento %d: %w", id, err)
+		return fmt.Errorf("failed to update schedule %d: %w", id, err)
 	}
 	return nil
 }
 
 // --------------------------------------------------------------------------
-// Manutenção de dados
+// Data maintenance
 // --------------------------------------------------------------------------
 
-// SiteRow representa uma linha da tabela sites (ID + domínio).
+// SiteRow is a row of the sites table (ID + domain).
 type SiteRow struct {
 	ID     int
 	Domain string
 }
 
-// GetAllSitesRaw retorna todos os sites de todos os blocos (ID + domínio).
-// Usado para migração/normalização de dados existentes.
+// GetAllSitesRaw returns every site from every block (ID + domain).
+// Used to migrate/normalize existing data.
 func (d *DB) GetAllSitesRaw() ([]SiteRow, error) {
 	rows, err := d.conn.Query("SELECT id, domain FROM sites")
 	if err != nil {
-		return nil, fmt.Errorf("erro ao buscar sites: %w", err)
+		return nil, fmt.Errorf("failed to fetch sites: %w", err)
 	}
 	defer rows.Close()
 
@@ -898,41 +897,41 @@ func (d *DB) GetAllSitesRaw() ([]SiteRow, error) {
 	for rows.Next() {
 		var s SiteRow
 		if err := rows.Scan(&s.ID, &s.Domain); err != nil {
-			return nil, fmt.Errorf("erro ao ler site: %w", err)
+			return nil, fmt.Errorf("failed to read site: %w", err)
 		}
 		sites = append(sites, s)
 	}
 	return sites, rows.Err()
 }
 
-// UpdateSiteDomain atualiza o domínio de um site pelo ID.
+// UpdateSiteDomain updates a site's domain by ID.
 func (d *DB) UpdateSiteDomain(id int, domain string) error {
 	_, err := d.conn.Exec("UPDATE sites SET domain = ? WHERE id = ?", domain, id)
 	return err
 }
 
 // --------------------------------------------------------------------------
-// Migrações versionadas
+// Versioned migrations
 // --------------------------------------------------------------------------
 
-// migrate aplica as alterações de esquema posteriores à versão inicial.
-// Usamos PRAGMA user_version para saber o que já foi aplicado: bancos criados
-// antes desta versão têm user_version = 0.
+// migrate applies schema changes made after the initial version.
+// PRAGMA user_version tracks what has already been applied: databases
+// created before this mechanism existed have user_version = 0.
 func (d *DB) migrate() error {
 	var version int
 	if err := d.conn.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return fmt.Errorf("erro ao ler versão do banco: %w", err)
+		return fmt.Errorf("failed to read database version: %w", err)
 	}
 
 	if version < 1 {
-		// v1: timers (expires_at) e agendamentos.
+		// v1: timers (expires_at) and schedules.
 		has, err := d.hasColumn("active_blocks", "expires_at")
 		if err != nil {
 			return err
 		}
 		if !has {
 			if _, err := d.conn.Exec("ALTER TABLE active_blocks ADD COLUMN expires_at TEXT"); err != nil {
-				return fmt.Errorf("erro ao adicionar coluna expires_at: %w", err)
+				return fmt.Errorf("failed to add column expires_at: %w", err)
 			}
 		}
 		if _, err := d.conn.Exec(`
@@ -948,20 +947,20 @@ func (d *DB) migrate() error {
 			    FOREIGN KEY (block_id) REFERENCES blocks(id) ON DELETE CASCADE
 			)
 		`); err != nil {
-			return fmt.Errorf("erro ao criar tabela schedules: %w", err)
+			return fmt.Errorf("failed to create schedules table: %w", err)
 		}
 		if _, err := d.conn.Exec("PRAGMA user_version = 1"); err != nil {
-			return fmt.Errorf("erro ao gravar versão do banco: %w", err)
+			return fmt.Errorf("failed to write database version: %w", err)
 		}
 	}
 	return nil
 }
 
-// hasColumn verifica se uma tabela possui uma coluna.
+// hasColumn reports whether a table has the given column.
 func (d *DB) hasColumn(table, column string) (bool, error) {
 	rows, err := d.conn.Query("SELECT name FROM pragma_table_info(?)", table)
 	if err != nil {
-		return false, fmt.Errorf("erro ao inspecionar tabela %s: %w", table, err)
+		return false, fmt.Errorf("failed to inspect table %s: %w", table, err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -977,10 +976,11 @@ func (d *DB) hasColumn(table, column string) (bool, error) {
 }
 
 // --------------------------------------------------------------------------
-// Datas
+// Timestamps
 // --------------------------------------------------------------------------
 
-// formatTime converte um *time.Time para o valor gravado no banco (NULL se nil).
+// formatTime converts a *time.Time into the value stored in the database
+// (NULL if nil).
 func formatTime(t *time.Time) any {
 	if t == nil {
 		return nil
@@ -988,14 +988,14 @@ func formatTime(t *time.Time) any {
 	return t.UTC().Format(timeFormat)
 }
 
-// nullTimeScanner é um sql.Scanner que lê uma coluna TEXT (ou NULL) num
-// *time.Time (nil quando a coluna é NULL).
+// nullTimeScanner is a sql.Scanner that reads a TEXT (or NULL) column into a
+// *time.Time (nil when the column is NULL).
 type nullTimeScanner struct{ dst **time.Time }
 
-// scanTime devolve o destino de Scan para uma coluna de data opcional.
+// scanTime returns the Scan destination for an optional timestamp column.
 func scanTime(dst **time.Time) *nullTimeScanner { return &nullTimeScanner{dst: dst} }
 
-// Scan implementa sql.Scanner.
+// Scan implements sql.Scanner.
 func (p *nullTimeScanner) Scan(src any) error {
 	if src == nil {
 		*p.dst = nil
@@ -1012,40 +1012,40 @@ func (p *nullTimeScanner) Scan(src any) error {
 		*p.dst = &t
 		return nil
 	default:
-		return fmt.Errorf("tipo inesperado para data: %T", src)
+		return fmt.Errorf("unexpected type for timestamp: %T", src)
 	}
 	t, err := time.ParseInLocation(timeFormat, str, time.UTC)
 	if err != nil {
-		return fmt.Errorf("data inválida '%s': %w", str, err)
+		return fmt.Errorf("invalid timestamp '%s': %w", str, err)
 	}
 	*p.dst = &t
 	return nil
 }
 
 // --------------------------------------------------------------------------
-// Funções auxiliares (privadas)
+// Private helpers
 // --------------------------------------------------------------------------
 
-// getBlockID busca o ID de um bloco pelo nome.
-// É uma função auxiliar usada por várias outras funções que precisam
-// converter o nome (que o usuário fornece) em ID (que o banco usa internamente).
+// getBlockID looks up a block's ID by name.
+// Many functions use it to convert the name (which the user provides) into
+// the ID (which the database uses internally).
 func (d *DB) getBlockID(name string) (int, error) {
 	var id int
 	err := d.conn.QueryRow("SELECT id FROM blocks WHERE name = ?", name).Scan(&id)
 	if err == sql.ErrNoRows {
-		return 0, notFoundf("bloco '%s' não encontrado", name)
+		return 0, notFoundf("block '%s' not found", name)
 	}
 	if err != nil {
-		return 0, fmt.Errorf("erro ao buscar bloco '%s': %w", name, err)
+		return 0, fmt.Errorf("failed to look up block '%s': %w", name, err)
 	}
 	return id, nil
 }
 
-// getBlockSites retorna todos os domínios de um bloco pelo ID.
+// getBlockSites returns every domain of a block, by ID.
 func (d *DB) getBlockSites(blockID int) ([]string, error) {
 	rows, err := d.conn.Query("SELECT domain FROM sites WHERE block_id = ? ORDER BY domain", blockID)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao buscar sites do bloco: %w", err)
+		return nil, fmt.Errorf("failed to fetch block sites: %w", err)
 	}
 	defer rows.Close()
 
@@ -1053,23 +1053,23 @@ func (d *DB) getBlockSites(blockID int) ([]string, error) {
 	for rows.Next() {
 		var site string
 		if err := rows.Scan(&site); err != nil {
-			return nil, fmt.Errorf("erro ao ler site: %w", err)
+			return nil, fmt.Errorf("failed to read site: %w", err)
 		}
 		sites = append(sites, site)
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("erro ao iterar sites: %w", err)
+		return nil, fmt.Errorf("failed to iterate sites: %w", err)
 	}
 
 	return sites, nil
 }
 
-// getBlockApps retorna todos os nomes de processos de um bloco pelo ID.
+// getBlockApps returns every process name of a block, by ID.
 func (d *DB) getBlockApps(blockID int) ([]string, error) {
 	rows, err := d.conn.Query("SELECT process_name FROM apps WHERE block_id = ? ORDER BY process_name", blockID)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao buscar apps do bloco: %w", err)
+		return nil, fmt.Errorf("failed to fetch block apps: %w", err)
 	}
 	defer rows.Close()
 
@@ -1077,13 +1077,13 @@ func (d *DB) getBlockApps(blockID int) ([]string, error) {
 	for rows.Next() {
 		var app string
 		if err := rows.Scan(&app); err != nil {
-			return nil, fmt.Errorf("erro ao ler app: %w", err)
+			return nil, fmt.Errorf("failed to read app: %w", err)
 		}
 		apps = append(apps, app)
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("erro ao iterar apps: %w", err)
+		return nil, fmt.Errorf("failed to iterate apps: %w", err)
 	}
 
 	return apps, nil
