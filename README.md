@@ -1,38 +1,135 @@
-# Open Turkey
+# Open Turkey GUI
 
-A productivity blocker for Linux (command-line tool plus optional desktop app), backed by a `systemd` service.
+**A free, Linux-native website and app blocker with a desktop app: an open-source alternative to [Cold Turkey](https://getcoldturkey.com/).**
 
-> **Credits:** Open Turkey was created by **Bruno Oliveira** ([@bdcdo](https://github.com/bdcdo)) — original project: [github.com/bdcdo/open-turkey](https://github.com/bdcdo/open-turkey). This fork adds a desktop GUI (Wails + Svelte) with a system tray, timed blocks, weekly schedules, a local API for the daemon, and an English translation of the codebase. All credit for the original design and the blocking engine goes to him.
+Open Turkey GUI is a fork of **[Open Turkey](https://github.com/bdcdo/open-turkey)** by **Bruno Oliveira** ([@bdcdo](https://github.com/bdcdo)), which brought the Cold Turkey idea to Linux as a command-line tool and a `systemd` service. It blocks distracting websites and applications, and keeps them blocked even when you try to undo it on impulse. Cold Turkey is paid and focused on Windows and macOS. Open Turkey is free, written in Go, and built on the mechanisms Linux already uses to enforce policy.
 
-Open Turkey is an open-source, Linux-native alternative to [Cold Turkey](https://getcoldturkey.com/): it blocks distracting websites and applications and keeps them blocked, even against your own attempts to undo it on impulse. Where Cold Turkey is paid and centered on Windows/macOS, Open Turkey is free, built in Go, and designed around the way Linux actually enforces policy.
+This fork adds:
 
-It organizes blocking into **blocks** — named groups of:
+- a **desktop app** with a **system tray** icon;
+- an **app picker** that lists installed and running apps;
+- **timed blocks** and **weekly schedules**;
+- a local API that lets the daemon and the GUI talk to each other;
+- an English translation of the whole codebase.
 
-- **Sites** (domains, e.g. `youtube.com`)
-- **Apps** (process names, e.g. `discord`, `telegram-desktop`)
+All the original CLI features are still here.
 
-When you **activate** a block, a daemon continuously ensures the blocking layers stay applied.
+> Open Turkey is an independent project. It is not affiliated with or endorsed by Cold Turkey or its developer.
 
-## How it works — 4 enforcement layers
+---
 
-Open Turkey doesn't rely on a single, easily-bypassed mechanism. Each active block is enforced on four independent layers, and a `systemd` daemon re-applies them every 5 seconds if anything is tampered with:
+## Install (desktop app)
 
-1. **`/etc/hosts`** — resolves blocked domains to `0.0.0.0` (affects every program, not just browsers).
-2. **Firewall (iptables)** — blocks network connections to the blocked sites.
-3. **Browser enterprise policies** — managed `URLBlocklist`/`WebsiteFilter` policies for Firefox, Chromium, Google Chrome and Brave. The user cannot disable these from inside the browser, not even in private/incognito mode.
-4. **Process kill** — terminates blocked apps that are running (SIGKILL).
+### 1. Install the dependencies
 
-Because the hosts and firewall layers act below the browser, blocking works even for browsers installed via Snap or Flatpak (where the system-wide browser policy file may not be read).
+You need:
 
-## Installation
+- Linux with `systemd` and `iptables`
+- **Go 1.26+**
+- **Node.js 22+** with npm
+- a C compiler
+- the **GTK 4** and **WebKitGTK 6.0** development packages
 
-Prerequisites:
+Arch / CachyOS / Manjaro:
 
-- Linux with `systemd`
-- `iptables` available
-- Go (to build), at `/usr/local/go/bin` or otherwise on your `PATH`
+```bash
+sudo pacman -S --needed base-devel go nodejs npm gtk4 webkitgtk-6.0 pkgconf iptables
+```
 
-Recommended:
+Fedora:
+
+```bash
+sudo dnf install gcc golang nodejs npm gtk4-devel webkitgtk6.0-devel pkgconf-pkg-config iptables
+```
+
+Debian / Ubuntu (Ubuntu 24.04+ or Debian 13+):
+
+```bash
+sudo apt install build-essential nodejs npm libgtk-4-dev libwebkitgtk-6.0-dev pkg-config iptables
+# Distribution Go packages are often too old: install Go 1.26+ from https://go.dev/dl/
+```
+
+Check that everything is in place:
+
+```bash
+go version && node --version && pkg-config --exists gtk4 webkitgtk-6.0 && echo OK
+```
+
+### 2. Build and install
+
+```bash
+git clone https://github.com/achrafthegeek/open-turkey-gui.git
+cd open-turkey-gui
+sudo ./install.sh --with-gui
+```
+
+The script:
+
+- builds and installs the `open-turkey` CLI and the root daemon (`open-turkey.service`), then starts the daemon;
+- builds the desktop app **as your user**, not as root, and installs it as `/usr/local/bin/open-turkey-gui`;
+- adds **Open Turkey** to your applications menu and sets it to start in the tray when you log in.
+
+Once installed, the program doesn't need the source folder any more.
+
+### 3. First run
+
+Open **Open Turkey** from your applications menu, or run `open-turkey-gui`. Then:
+
+1. Click **New block** and name it, for example `Social media`.
+2. Add websites (`youtube.com`, or full URLs). Add apps by typing a process name, or click **Browse…** and pick from installed or running apps.
+3. Click **Start**. Pick a duration (until stopped, 25 min, 1 h, 2 h, 4 h or custom), and optionally **lock** the block.
+
+Closing the window keeps Open Turkey running in the tray. **The daemon does all the blocking, not the GUI.** Quitting the app, or never opening it, changes nothing about what is blocked.
+
+## Using the desktop app
+
+- **Dashboard:** shows every block with its status (inactive, active or locked) and a live countdown for timed blocks.
+- **Block editor:**
+  - add or remove websites and apps;
+  - **Browse…** lists installed applications (`.desktop` entries, including Flatpak and Snap) and processes that are running right now;
+  - you get a warning for app names short enough to match unrelated processes.
+- **Start dialog:** set a duration and a lock, with a configurable challenge length.
+- **Unlock dialog:** to deactivate a locked block early, you have to type a long random challenge.
+  - The challenge is drawn as an image, so you can't copy it.
+  - Pasting and dropping text are disabled.
+  - If you make a mistake, it shows where the first error is.
+- **Schedules:** recurring windows such as weekdays 09:00–17:00 or Fri–Sat 22:00–06:00. During a window the block activates automatically, with an optional lock.
+- **Tray menu:**
+  - shows active blocks with their time left;
+  - **Quick start** (until stopped, 25 min, 1 h, 2 h);
+  - **Stop** for unlocked blocks;
+  - **Open** and **Quit**.
+
+  The icon is grey when idle, orange when a block is active and red when one is locked.
+
+If the daemon isn't running, the app shows a banner with the command to start it: `sudo systemctl start open-turkey`.
+
+## How it works: 4 enforcement layers
+
+Open Turkey doesn't rely on one mechanism that's easy to get around. Each active block is enforced on four independent layers. A `systemd` daemon runs as root and re-applies them every 5 seconds if anything is changed:
+
+1. **`/etc/hosts`:** resolves blocked domains to `0.0.0.0`. This affects every program, not just browsers.
+2. **Firewall (iptables):** blocks network connections to the blocked sites, along with known DNS-over-HTTPS servers, which could otherwise be used to get around the hosts file.
+3. **Browser enterprise policies:** managed `URLBlocklist`/`WebsiteFilter` policies for Firefox, Chromium, Google Chrome and Brave. You can't turn these off from inside the browser, not even in private or incognito mode.
+4. **Process kill:** stops blocked apps that are running (SIGKILL).
+
+The hosts and firewall layers work below the browser, so blocking still applies to browsers installed through Snap or Flatpak, which may not read the system-wide browser policy file.
+
+## Concepts
+
+- **Block:** a set of sites and apps you want to block together.
+- **Active:** a block that is in effect right now, so the system is enforcing it.
+- **Lock:** a locked block can't be stopped normally. The only way to deactivate it early is **unlock**, which means completing a typing challenge. That deliberate friction is there to outlast an impulse.
+- **Timer:** a block activated with a duration deactivates automatically when the time runs out, even if it is locked.
+- **Schedule:** a recurring window (days plus a start and end time) during which the daemon activates a block automatically.
+
+## Command line
+
+Everything in the GUI is also available from the terminal. The CLI works even when the daemon is stopped.
+
+### CLI-only install
+
+If you don't want the desktop app, you only need Go and `iptables`:
 
 ```bash
 sudo ./install.sh
@@ -40,44 +137,12 @@ sudo ./install.sh
 
 This:
 
-- compiles the binary (`CGO_ENABLED=0`, pure-Go SQLite via `modernc.org/sqlite`)
-- installs `open-turkey` (a wrapper) and `open-turkey-bin` (the real binary) into `/usr/local/bin`
-- adds a rule in `/etc/sudoers.d/open-turkey` so it runs without a password prompt
-- installs and starts the `systemd` service `open-turkey.service`
-- creates the database at `/var/lib/open-turkey/open-turkey.db`
+- builds the CLI without CGo (it uses a pure-Go SQLite driver);
+- installs `open-turkey`, a wrapper that runs the real binary `open-turkey-bin` through `sudo`, and adds a rule in `/etc/sudoers.d/open-turkey` so it runs without a password prompt;
+- installs and starts `open-turkey.service`;
+- creates the database at `/var/lib/open-turkey/open-turkey.db`.
 
-The installed program is independent of the source directory — once installed, you can remove the project folder and it keeps working.
-
-### Desktop app (optional)
-
-Open Turkey also ships a desktop GUI (`open-turkey-gui`) with everything the CLI does, plus a system-tray icon, an app picker and timers/schedules. To install it as well:
-
-```bash
-sudo ./install.sh --with-gui
-```
-
-Extra build requirements for the GUI: Node.js/npm and the GTK 4 + WebKitGTK 6.0 development packages (`pkg-config gtk4 webkitgtk-6.0` must succeed). The GUI is built as your user, not as root.
-
-This adds **Open Turkey** to your applications menu and starts it in the tray at login. Closing the window keeps it in the tray. Blocking never depends on the GUI: the daemon enforces everything, and quitting the GUI changes nothing.
-
-What the GUI offers:
-
-- **Blocks dashboard**: every block with its status (inactive / active / locked) and a live countdown for timed blocks.
-- **Block editor**: add or remove websites (full URLs are accepted) and apps. **Browse…** lets you pick from installed applications (`.desktop` entries, including Flatpak/Snap) or from processes that are running right now.
-- **Start dialog**: choose a duration (until stopped, 25 min, 1 h, 2 h, 4 h or custom) and optionally lock the block with a challenge length.
-- **Unlock dialog**: the typing challenge is drawn as an image, so it can't be copied, and pasting or dropping text is disabled.
-- **Schedules**: recurring windows, e.g. weekdays 09:00–17:00.
-- **Tray menu**: active blocks with time left, *Quick start* (until stopped / 25 min / 1 h / 2 h), *Stop* for unlocked blocks, and *Open*/*Quit*. The icon is grey when idle, orange when active and red when locked.
-
-## Concepts
-
-- **Block**: a set of sites/apps you want to block together.
-- **Active**: a block that is currently in effect (the system is enforcing it).
-- **Lock (`--lock`)**: when enabled, prevents deactivation via `stop`. The only way to deactivate a locked block early is `unlock`, which requires completing a typing challenge — deliberate friction to outlast an impulse.
-- **Timer (`--for`)**: a block activated with a duration is deactivated automatically by the daemon when the time runs out, even if it is locked.
-- **Schedule**: a recurring window (days + start/end time) during which the daemon activates a block automatically.
-
-## Commands
+You can add the GUI later with `sudo ./install.sh --with-gui`.
 
 ### 1) Create and configure a block
 
@@ -85,88 +150,35 @@ What the GUI offers:
 open-turkey block create social-media
 open-turkey block add-site social-media instagram.com x.com facebook.com
 open-turkey block add-app  social-media discord telegram
-```
-
-Show details:
-
-```bash
 open-turkey block info social-media
-```
-
-List all blocks:
-
-```bash
 open-turkey block list
 ```
 
-### 2) Activate / deactivate
-
-Activate:
+### 2) Activate and deactivate
 
 ```bash
-open-turkey start social-media
-```
-
-Activate with a lock:
-
-```bash
-open-turkey start social-media --lock
-```
-
-Activate for a fixed time (deactivates automatically, even if locked):
-
-```bash
-open-turkey start social-media --for 90m
+open-turkey start social-media                    # until stopped
+open-turkey start social-media --lock             # locked
+open-turkey start social-media --for 90m          # deactivates automatically
 open-turkey start social-media --for 2h --lock --lock-chars 500
+open-turkey status                                # timed blocks show the time left
+open-turkey stop social-media                     # only if not locked
+open-turkey unlock social-media                   # typing challenge, then deactivates
 ```
 
-Show status (timed blocks show the time left):
-
-```bash
-open-turkey status
-```
-
-Deactivate (only if not locked):
-
-```bash
-open-turkey stop social-media
-```
-
-Unlock a locked block (this also **deactivates** it):
-
-```bash
-open-turkey unlock social-media
-```
-
-### 3) Editing a block's lists
-
-Remove a domain from a block:
+### 3) Edit a block's lists
 
 ```bash
 open-turkey block remove-site social-media instagram.com
+open-turkey block remove-app  social-media discord
+open-turkey block remove social-media             # the block must be inactive
 ```
 
-Notes:
-
-- If the block is **active**, Open Turkey re-applies the layers so the change takes effect immediately. This also applies to locked blocks.
+- If the block is **active**, the layers are re-applied straight away. This includes locked blocks.
 - If removing an item leaves an active block empty, the block is deactivated.
-- App names must be at least 3 characters long. Names that would match essential processes (Open Turkey itself, the shell, the desktop session, `systemd`…) are rejected, because an app matches whenever its name appears anywhere in a process's command line.
-
-Remove an app (process) from a block:
-
-```bash
-open-turkey block remove-app social-media discord
-```
-
-Remove an entire block (must be inactive):
-
-```bash
-open-turkey block remove social-media
-```
+- App names must be at least 3 characters long. Names that would match essential processes (Open Turkey itself, the shell, the desktop session, `systemd`…) are rejected. The reason is that an app matches whenever its name appears anywhere in a process's command line.
 
 ### 4) Schedules
-
-Activate a block automatically during a recurring window:
 
 ```bash
 open-turkey block schedule add work --days mon-fri --from 09:00 --to 17:00
@@ -177,12 +189,10 @@ open-turkey block schedule remove 2
 
 - `--days` accepts `mon-fri`, `mon,wed,fri`, `weekdays`, `weekend` or `all`.
 - If `--to` is earlier than `--from`, the window ends the next day. A window belongs to the day it starts on.
-- When the window starts, the daemon activates the block until the window ends. If the block is already active with an earlier end time, the end time is extended instead.
-- Each window triggers only once. If you unlock or stop the block mid-window, it is not re-activated until the next window.
+- When the window starts, the block is activated until the window ends. If the block is already active with an earlier end time, its end time is extended instead.
+- Each window fires only once. If you unlock or stop the block in the middle of a window, it isn't reactivated until the next window.
 
-## Service (daemon) and logs
-
-The daemon is managed by `systemd`:
+## Service and logs
 
 ```bash
 systemctl status open-turkey
@@ -190,14 +200,26 @@ systemctl restart open-turkey
 journalctl -u open-turkey -f
 ```
 
-### Local API (used by the GUI)
+### Local API
 
-The daemon serves a small HTTP/JSON API on the Unix socket `/run/open-turkey/api.sock`; this is what the GUI talks to. The socket is world-writable, matching the existing sudoers rule that already lets any local user run `open-turkey-bin` as root. Every state-changing request is logged with the caller's UID:
+The daemon serves a small HTTP/JSON API on the Unix socket `/run/open-turkey/api.sock`. The GUI uses it to talk to the daemon. Any local user can write to the socket. That matches the existing sudoers rule, which already lets any local user run `open-turkey-bin` as root. Every request that changes state is logged with the caller's UID:
 
 ```bash
 curl --unix-socket /run/open-turkey/api.sock http://localhost/v1/status
 journalctl -u open-turkey | grep api:
 ```
+
+## Development
+
+You can work on the GUI without root by running a fake daemon that never touches the system:
+
+```bash
+make build && make gui
+OPEN_TURKEY_SOCKET=$XDG_RUNTIME_DIR/ot-dev.sock ./open-turkey daemon --dry-run --db /tmp/ot-dev.db
+OPEN_TURKEY_SOCKET=$XDG_RUNTIME_DIR/ot-dev.sock ./open-turkey-gui
+```
+
+Tests: `CGO_ENABLED=0 go build ./... && go test ./...`. The architecture is described in [CLAUDE.md](CLAUDE.md).
 
 ## Uninstall
 
@@ -205,11 +227,17 @@ journalctl -u open-turkey | grep api:
 sudo make uninstall
 ```
 
+This removes the CLI, the daemon, the sudoers rule and the desktop app. The database in `/var/lib/open-turkey/` is kept.
+
 ## Credits
 
-- **Bruno Oliveira** ([@bdcdo](https://github.com/bdcdo)) — original author of Open Turkey: CLI, daemon and the four blocking layers. Upstream: <https://github.com/bdcdo/open-turkey>.
-- **Achraf Khadraoui** ([@achrafthegeek](https://github.com/achrafthegeek)) — desktop GUI, system tray, timers and schedules, daemon API, English translation.
+- **Bruno Oliveira** ([@bdcdo](https://github.com/bdcdo)) is the creator and original author of [Open Turkey](https://github.com/bdcdo/open-turkey). He built the CLI, the daemon, the four blocking layers (hosts, firewall, browser policies, process kill), the typing-challenge lock and the Brave/Chromium support. This project exists thanks to his work.
+- **Achraf Khadraoui** ([@achrafthegeek](https://github.com/achrafthegeek)) built this fork: the desktop app and system tray, the app picker, timers and schedules, the daemon API, and the English translation.
+- Inspired by [Cold Turkey](https://getcoldturkey.com/), the blocker that started it all.
+- Built with [Go](https://go.dev/), [Cobra](https://github.com/spf13/cobra), [modernc.org/sqlite](https://gitlab.com/cznic/sqlite), [Wails](https://wails.io/) and [Svelte](https://svelte.dev/).
+
+Contributions are welcome. Open an issue or a pull request.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Original work © 2026 Bruno Oliveira; modifications © 2026 Achraf Khadraoui.
+MIT. See [LICENSE](LICENSE). The original work is © 2026 Bruno Oliveira, and the modifications are © 2026 Achraf Khadraoui.
