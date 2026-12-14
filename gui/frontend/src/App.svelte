@@ -6,6 +6,7 @@
   import BlockDetail from "./components/BlockDetail.svelte";
   import Schedules from "./components/Schedules.svelte";
   import YouTube from "./components/YouTube.svelte";
+  import { isBuiltin } from "./lib/youtube";
   import StartDialog from "./components/StartDialog.svelte";
   import UnlockDialog from "./components/UnlockDialog.svelte";
 
@@ -28,7 +29,7 @@
     <nav>
       <button class:on={ui.view === "blocks"} onclick={() => { ui.view = "blocks"; ui.block = null; }}>
         <span class="ico">▦</span> Blocks
-        {#if ui.status}<span class="count">{ui.status.blocks.length}</span>{/if}
+        {#if ui.status}<span class="count">{ui.status.blocks.filter((b) => !isBuiltin(b.name)).length}</span>{/if}
       </button>
       <button class:on={ui.view === "youtube"} onclick={() => (ui.view = "youtube")}>
         <span class="ico">▶</span> YouTube

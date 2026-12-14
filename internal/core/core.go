@@ -119,6 +119,9 @@ func (s *Service) CreateBlock(name string) error {
 	if name == "" {
 		return newErr(model.ErrInvalid, "block name cannot be empty")
 	}
+	if model.IsBuiltinBlock(name) {
+		return newErr(model.ErrInvalid, "block names starting with ':' are reserved")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.db.CreateBlock(name)
@@ -126,6 +129,9 @@ func (s *Service) CreateBlock(name string) error {
 
 // RemoveBlock deletes an inactive block.
 func (s *Service) RemoveBlock(name string) error {
+	if model.IsBuiltinBlock(name) {
+		return newErr(model.ErrInvalid, "the built-in %s block can't be removed", model.DisplayName(name))
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -146,6 +152,9 @@ func (s *Service) AddSites(name string, domains []string) error {
 	norm := normalizeDomains(domains)
 	if len(norm) == 0 {
 		return newErr(model.ErrInvalid, "no valid domain given")
+	}
+	if err := onlyYouTube(name); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -185,6 +194,9 @@ func (s *Service) AddApps(name string, apps []string) error {
 		if err := validateAppName(a); err != nil {
 			return err
 		}
+	}
+	if err := onlyYouTube(name); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -249,6 +261,16 @@ func (s *Service) RemoveYouTube(name string, rules []string) error {
 	return s.afterRemoval(name)
 }
 
+// onlyYouTube refuses sites and apps on the built-in YouTube block, which is
+// the standalone YouTube blocker: sites and apps belong in regular blocks.
+func onlyYouTube(name string) error {
+	if model.IsBuiltinBlock(name) {
+		return newErr(model.ErrInvalid,
+			"the %s blocker only takes YouTube rules; add websites and apps to a regular block", model.DisplayName(name))
+	}
+	return nil
+}
+
 // youtubeRules validates rule names ("all" expands to every rule).
 func youtubeRules(in []string) ([]string, error) {
 	var out []string
@@ -300,10 +322,10 @@ func (s *Service) Start(name string, opts model.StartRequest) error {
 	}
 	if isEmpty(detail) {
 		return newErr(model.ErrEmptyBlock,
-			"block '%s' has nothing to block. Add sites, apps or YouTube rules with 'open-turkey block add-site', 'add-app' or 'add-youtube'", name)
+			"block '%s' has nothing to block. Add sites, apps or YouTube rules with 'open-turkey block add-site', 'add-app' or 'add-youtube'", model.DisplayName(name))
 	}
 	if detail.Active {
-		return newErr(model.ErrAlreadyActive, "block '%s' is already active", name)
+		return newErr(model.ErrAlreadyActive, "block '%s' is already active", model.DisplayName(name))
 	}
 
 	var expiresAt *time.Time
@@ -328,10 +350,10 @@ func (s *Service) Stop(name string) error {
 		return err
 	}
 	if !detail.Active {
-		return newErr(model.ErrNotActive, "block '%s' is not active", name)
+		return newErr(model.ErrNotActive, "block '%s' is not active", model.DisplayName(name))
 	}
 	if detail.Locked {
-		return newErr(model.ErrLocked, "block '%s' is locked. Use 'open-turkey unlock' first", name)
+		return newErr(model.ErrLocked, "block '%s' is locked. Use '%s' first", model.DisplayName(name), unlockCommand(name))
 	}
 	if err := s.db.DeactivateBlock(name); err != nil {
 		return err
@@ -367,7 +389,7 @@ func (s *Service) Unlock(name, challenge, input string) (model.UnlockResult, err
 	// anyone from "unlocking" with a 1-character challenge.
 	if len(challenge) != detail.LockChars {
 		return model.UnlockResult{}, newErr(model.ErrChallengeFailed,
-			"invalid challenge for block '%s'", name)
+			"invalid challenge for block '%s'", model.DisplayName(name))
 	}
 
 	res := lock.Verify(challenge, input)
@@ -386,11 +408,11 @@ func (s *Service) checkLocked(name string) (*db.BlockDetail, error) {
 		return nil, err
 	}
 	if !detail.Active {
-		return nil, newErr(model.ErrNotActive, "block '%s' is not active", name)
+		return nil, newErr(model.ErrNotActive, "block '%s' is not active", model.DisplayName(name))
 	}
 	if !detail.Locked {
 		return nil, newErr(model.ErrNotLocked,
-			"block '%s' is not locked. Use 'open-turkey stop' to deactivate it", name)
+			"block '%s' is not locked. Use 'open-turkey stop' to deactivate it", model.DisplayName(name))
 	}
 	return detail, nil
 }
@@ -492,9 +514,17 @@ func (s *Service) refuseIfLocked(name, what string) error {
 	}
 	if detail.Active && detail.Locked {
 		return newErr(model.ErrLocked,
-			"block '%s' is locked: its %s can't be removed until it ends or is unlocked with 'open-turkey unlock'", name, what)
+			"block '%s' is locked: its %s can't be removed until it ends or is unlocked with '%s'", model.DisplayName(name), what, unlockCommand(name))
 	}
 	return nil
+}
+
+// unlockCommand is the CLI command that unlocks the given block.
+func unlockCommand(name string) string {
+	if name == model.YouTubeBlock {
+		return "open-turkey youtube unlock"
+	}
+	return "open-turkey unlock"
 }
 
 // afterRemoval: if the block is active and became empty, deactivate it (no

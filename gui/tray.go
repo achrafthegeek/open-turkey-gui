@@ -54,7 +54,7 @@ func (t *tray) update(ev StatusEvent) {
 			if !b.Active {
 				continue
 			}
-			activeNames = append(activeNames, b.Name)
+			activeNames = append(activeNames, model.DisplayName(b.Name))
 			if state == iconIdle {
 				state = iconActive
 			}
@@ -130,7 +130,7 @@ func (t *tray) buildMenu(ev StatusEvent) *application.Menu {
 		}
 		for _, b := range active {
 			b := b
-			label := "● " + b.Name
+			label := "● " + model.DisplayName(b.Name)
 			if b.Locked {
 				label += "  🔒"
 			}
@@ -145,7 +145,7 @@ func (t *tray) buildMenu(ev StatusEvent) *application.Menu {
 			qs := m.AddSubmenu("Quick start")
 			for _, b := range startable {
 				b := b
-				sub := qs.AddSubmenu(b.Name)
+				sub := qs.AddSubmenu(model.DisplayName(b.Name))
 				for _, q := range quickDurations {
 					q := q
 					sub.Add(q.label).OnClick(func(*application.Context) {
@@ -167,7 +167,7 @@ func (t *tray) buildMenu(ev StatusEvent) *application.Menu {
 			st := m.AddSubmenu("Stop")
 			for _, b := range stoppable {
 				b := b
-				st.Add(b.Name).OnClick(func(*application.Context) {
+				st.Add(model.DisplayName(b.Name)).OnClick(func(*application.Context) {
 					go t.run(func(ctx context.Context) error { return t.gui.c.Stop(ctx, b.Name) })
 				})
 			}

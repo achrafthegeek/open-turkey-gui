@@ -3,6 +3,7 @@
   import { api } from "../lib/api";
   import { run, toast } from "../lib/state.svelte";
   import { formatDuration } from "../lib/format";
+  import { YOUTUBE_BLOCK, displayName } from "../lib/youtube";
 
   let { name, onclose }: { name: string; onclose: () => void } = $props();
 
@@ -19,7 +20,9 @@
   let custom = $state(false);
   let customH = $state(1);
   let customM = $state(30);
-  let lock = $state(false);
+  // The YouTube blocker is usually started locked: that's what it's for.
+  // svelte-ignore state_referenced_locally
+  let lock = $state(name === YOUTUBE_BLOCK);
   let lockChars = $state(300);
   let busy = $state(false);
 
@@ -36,13 +39,19 @@
     const ok = await run(() => api.start(name, { lock, lockChars: lock ? lockChars : 0, durationSec: effectiveSec }));
     busy = false;
     if (ok) {
-      toast(`“${name}” is now blocking${effectiveSec ? ` until ${endsAt}` : ""}`);
+      toast(`“${displayName(name)}” is now blocking${effectiveSec ? ` until ${endsAt}` : ""}`);
       onclose();
     }
   }
 </script>
 
-<Modal title={`Start “${name}”`} subtitle="Blocking applies immediately to every browser and app." {onclose}>
+<Modal
+  title={`Start “${displayName(name)}”`}
+  subtitle={name === YOUTUBE_BLOCK
+    ? "YouTube is filtered immediately in every browser. Locked with no time limit, only the typing challenge switches it off."
+    : "Blocking applies immediately to every browser and app."}
+  {onclose}
+>
   <div class="group">
     <h3>Duration</h3>
     <div class="chips">

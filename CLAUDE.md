@@ -78,6 +78,11 @@ OPEN_TURKEY_SOCKET=$XDG_RUNTIME_DIR/ot-dev.sock ./open-turkey-gui
   types) lives in `assets/`; test against live YouTube with the hidden
   `youtube-filter-dev` command (see README "Development"). Removing YouTube
   rules (like sites and apps) is refused while the block is active and locked.
+  The stand-alone YouTube blocker is the built-in block `model.YouTubeBlock`
+  (`":youtube"`, created by DB migration v3, shown as "YouTube" via
+  `model.DisplayName`). It reuses start/lock/unlock/schedules, can't be removed
+  and only takes YouTube rules; names starting with `:` are reserved. Lists of
+  user blocks (CLI `block list`, dashboard) hide built-ins (`model.IsBuiltinBlock`).
 - **Daemon** (`internal/daemon/`): systemd service; every 5s calls
   `core.Enforce()` (expires timers, fires schedules, re-applies layers that
   were changed by hand) and serves the API.
@@ -104,6 +109,7 @@ app id), the icon and the autostart entry in `/etc/xdg/autostart/` (starts with 
 Full usage and examples are in `README.md`. Summary:
 `block create|add-site|add-app|remove-site|remove-app|list|info|remove`,
 `block add-youtube|remove-youtube`, `block schedule add|list|remove`,
+`youtube status|add|remove|start|stop|unlock|schedule add|list|remove` (the built-in YouTube blocker),
 `start [--lock] [--lock-chars N] [--for 1h]`,
 `stop`, `unlock`, `status`. Hidden: `filter-cleanup` (systemd `ExecStopPost`), `youtube-filter-dev`
 (filter server alone, for selector work), `uninstall-check` (used by `make uninstall`, which is refused

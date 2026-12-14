@@ -27,9 +27,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/achrafthegeek/open-turkey-gui/internal/core"
 	"github.com/achrafthegeek/open-turkey-gui/internal/db"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 	"github.com/spf13/cobra"
 )
 
@@ -164,12 +166,15 @@ var blockListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if len(st.Blocks) == 0 {
+		if !slices.ContainsFunc(st.Blocks, func(b model.BlockSummary) bool { return !model.IsBuiltinBlock(b.Name) }) {
 			fmt.Println("No blocks yet.")
 			return nil
 		}
 		fmt.Printf("%-20s %-6s %-6s %-8s %s\n", "BLOCK", "SITES", "APPS", "YOUTUBE", "CREATED")
 		for _, b := range st.Blocks {
+			if model.IsBuiltinBlock(b.Name) {
+				continue // see "open-turkey youtube"
+			}
 			fmt.Printf("%-20s %-6d %-6d %-8d %s\n", b.Name, b.SiteCount, b.AppCount, b.YouTubeCount, b.CreatedAt)
 		}
 		return nil

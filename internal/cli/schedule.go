@@ -61,7 +61,7 @@ var scheduleAddCmd = &cobra.Command{
 			return err
 		}
 		fmt.Printf("Schedule %d created: block '%s' on %s, %s–%s%s\n",
-			id, args[0], core.FormatDays(days), core.FormatClock(start), core.FormatClock(end), lockLabel(useLock, lockChars))
+			id, model.DisplayName(args[0]), core.FormatDays(days), core.FormatClock(start), core.FormatClock(end), lockLabel(useLock, lockChars))
 		return nil
 	},
 }
@@ -85,7 +85,7 @@ var scheduleListCmd = &cobra.Command{
 			if s.Locked {
 				lockCol = fmt.Sprintf("%d chars", s.LockChars)
 			}
-			fmt.Printf("%-4d %-20s %-16s %-13s %s\n", s.ID, s.Block, core.FormatDays(s.Days),
+			fmt.Printf("%-4d %-20s %-16s %-13s %s\n", s.ID, model.DisplayName(s.Block), core.FormatDays(s.Days),
 				core.FormatClock(s.StartMin)+"–"+core.FormatClock(s.EndMin), lockCol)
 		}
 		return nil

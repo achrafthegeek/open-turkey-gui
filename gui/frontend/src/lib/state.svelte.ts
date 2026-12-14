@@ -1,6 +1,7 @@
 import { api, onEvent } from "./api";
 import { toUiError } from "./errors";
 import type { Status, StatusEvent } from "./types";
+import { isBuiltin } from "./youtube";
 
 // Global UI state.
 export const ui = $state({
@@ -11,7 +12,6 @@ export const ui = $state({
   now: Date.now(),
   view: "blocks" as "blocks" | "youtube" | "schedules",
   block: null as string | null, // block open in the editor
-  youtubeBlock: null as string | null, // block selected on the YouTube page
   startDialog: null as string | null,
   unlockDialog: null as string | null,
 });
@@ -70,6 +70,12 @@ export async function run(fn: () => Promise<unknown>, okText?: string): Promise<
 }
 
 export function openBlock(name: string | null) {
+  if (name && isBuiltin(name)) {
+    // The built-in YouTube block is managed on the YouTube page.
+    ui.view = "youtube";
+    ui.block = null;
+    return;
+  }
   ui.view = "blocks";
   ui.block = name;
 }

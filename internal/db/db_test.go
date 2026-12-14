@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -61,6 +62,7 @@ func TestExpiryRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, _ := d.ListBlocks()
+	list = userBlocks(list)
 	if len(list) != 1 || list[0].ExpiresAt == nil || !list[0].ExpiresAt.Equal(exp) {
 		t.Fatalf("ListBlocks = %+v", list)
 	}
@@ -103,6 +105,7 @@ func TestYouTubeRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	list = userBlocks(list)
 	if list[0].YouTubeCount != 2 || list[0].SiteCount != 1 {
 		t.Fatalf("counts: %+v", list[0])
 	}
@@ -128,5 +131,35 @@ func TestYouTubeRules(t *testing.T) {
 	}
 	if err := d.AddYouTubeRules("missing", []string{"home"}); err == nil {
 		t.Fatal("unknown block must fail")
+	}
+}
+
+// userBlocks drops the built-in blocks (names starting with ':').
+func userBlocks(in []Block) []Block {
+	var out []Block
+	for _, b := range in {
+		if !strings.HasPrefix(b.Name, ":") {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+func TestBuiltinYouTubeBlockExists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "b.db")
+	for i := 0; i < 2; i++ { // reopening doesn't duplicate it
+		d, err := OpenDB(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := d.GetBlock(":youtube")
+		if err != nil || b.Active || len(b.Sites) != 0 {
+			t.Fatalf("built-in block = %+v, %v", b, err)
+		}
+		list, _ := d.ListBlocks()
+		if len(list) != 1 {
+			t.Fatalf("blocks = %+v", list)
+		}
+		d.Close()
 	}
 }

@@ -61,6 +61,24 @@ const (
 	YTComments = "comments"
 )
 
+// YouTubeBlock is the built-in block behind the standalone YouTube blocker
+// (the GUI's YouTube page, "open-turkey youtube …"). It exists in every
+// database, holds only YouTube rules, can't be removed or renamed, and has
+// everything a block has: start, timer, lock (typing challenge), schedules.
+// Names starting with ':' are reserved, so it can't clash with a user block.
+const YouTubeBlock = ":youtube"
+
+// IsBuiltinBlock reports whether name is a reserved, built-in block.
+func IsBuiltinBlock(name string) bool { return len(name) > 0 && name[0] == ':' }
+
+// DisplayName is how a block is shown to people.
+func DisplayName(name string) string {
+	if name == YouTubeBlock {
+		return "YouTube"
+	}
+	return name
+}
+
 // YouTubeRules lists every YouTube rule, in display order.
 var YouTubeRules = []string{YTHome, YTShorts, YTRelated, YTSubscriptions, YTExplore, YTSearch, YTComments}
 

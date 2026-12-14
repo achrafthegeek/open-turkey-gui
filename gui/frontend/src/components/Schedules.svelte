@@ -4,19 +4,32 @@
   import { ui, run, showError, openBlock } from "../lib/state.svelte";
   import type { Schedule } from "../lib/types";
   import { ALL_DAYS, DAY_LABELS, WEEKDAYS, WEEKEND, formatClock, formatDays, parseClock } from "../lib/format";
+  import { YOUTUBE_BLOCK, displayName, isBuiltin } from "../lib/youtube";
 
-  let schedules = $state<Schedule[]>([]);
+  // only: show and add schedules for this block alone, embedded in another
+  // page (the YouTube page uses it for the YouTube blocker).
+  let { only = null }: { only?: string | null } = $props();
+
+  let all = $state<Schedule[]>([]);
+  const schedules = $derived(only ? all.filter((s) => s.block === only) : all);
   let loading = $state(true);
 
-  let block = $state("");
+  // Initial values only: an embedded list always belongs to the same block.
+  // svelte-ignore state_referenced_locally
+  let block = $state(only ?? "");
   let days = $state(WEEKDAYS);
   let from = $state("09:00");
   let to = $state("17:00");
-  let lock = $state(false);
+  // svelte-ignore state_referenced_locally
+  let lock = $state(only === YOUTUBE_BLOCK);
   let lockChars = $state(300);
   let busy = $state(false);
 
-  const blockNames = $derived((ui.status?.blocks ?? []).map((b) => b.name).sort());
+  // Regular blocks by name, then the YouTube blocker (if it has rules).
+  const blockNames = $derived([
+    ...(ui.status?.blocks ?? []).filter((b) => !isBuiltin(b.name)).map((b) => b.name).sort(),
+    ...(ui.status?.blocks ?? []).filter((b) => b.name === YOUTUBE_BLOCK && b.youtubeCount > 0).map((b) => b.name),
+  ]);
   $effect(() => {
     if (!block && blockNames.length) block = blockNames[0];
   });
@@ -30,7 +43,7 @@
 
   async function load() {
     try {
-      schedules = await api.schedules();
+      all = await api.schedules();
     } catch (e) {
       showError(e);
     } finally {
@@ -75,24 +88,28 @@
   }
 </script>
 
-<div class="page">
-  <header>
-    <h1>Schedules</h1>
-    <p class="dim">Start blocks automatically at set times. Each window runs once — if you unlock early, it won't restart until the next one.</p>
-  </header>
+<div class="page" class:embedded={!!only}>
+  {#if !only}
+    <header>
+      <h1>Schedules</h1>
+      <p class="dim">Start blocks automatically at set times. Each window runs once — if you unlock early, it won't restart until the next one.</p>
+    </header>
+  {/if}
 
   <form class="card new" onsubmit={add}>
     <h3>New schedule</h3>
-    {#if blockNames.length === 0}
+    {#if !only && blockNames.length === 0}
       <p class="faint">Create a block first.</p>
     {:else}
       <div class="row">
-        <label class="field">
-          Block
-          <select class="input" bind:value={block}>
-            {#each blockNames as n}<option value={n}>{n}</option>{/each}
-          </select>
-        </label>
+        {#if !only}
+          <label class="field">
+            Block
+            <select class="input" bind:value={block}>
+              {#each blockNames as n}<option value={n}>{displayName(n)}</option>{/each}
+            </select>
+          </label>
+        {/if}
         <label class="field">
           From
           <input class="input" type="time" bind:value={from} required />
@@ -137,7 +154,7 @@
   {#if loading}
     <p class="faint">Loading…</p>
   {:else if schedules.length === 0}
-    <p class="faint empty">No schedules yet.</p>
+    <p class="faint empty">{only ? "No schedules." : "No schedules yet."}</p>
   {:else}
     <div class="list">
       {#each schedules as s (s.id)}
@@ -147,7 +164,11 @@
             <span class="time mono">{formatClock(s.startMin)} – {formatClock(s.endMin)}</span>
             <span class="dim">{formatDays(s.days)}{s.endMin <= s.startMin ? " · overnight" : ""}</span>
           </div>
-          <button class="btn btn-ghost btn-sm blk" onclick={() => openBlock(s.block)}>{s.block}</button>
+          {#if only}
+            <span></span>
+          {:else}
+            <button class="btn btn-ghost btn-sm blk" onclick={() => openBlock(s.block)}>{displayName(s.block)}</button>
+          {/if}
           <div class="tags">
             {#if live}<span class="badge badge-active"><span class="dot"></span>In window now</span>{/if}
             {#if s.locked}<span class="badge badge-locked">Locked · {s.lockChars}</span>{/if}
@@ -163,6 +184,12 @@
   .page {
     padding: 28px;
     max-width: 1000px;
+  }
+  .page.embedded {
+    padding: 0;
+  }
+  .embedded .new {
+    margin-bottom: 12px;
   }
   header {
     margin-bottom: 22px;

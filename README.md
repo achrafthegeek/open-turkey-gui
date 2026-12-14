@@ -109,7 +109,7 @@ Closing the window keeps Open Turkey running in the tray. **The daemon does all 
   - The challenge is drawn as an image, so you can't copy it.
   - Pasting and dropping text are disabled.
   - If you make a mistake, it shows where the first error is.
-- **YouTube** (left panel, and a card on every block page): switches for each part of YouTube to hide while the block is active, a **Hide everything** shortcut, and a live status showing whether YouTube is being filtered right now. See [YouTube filter](#youtube-filter).
+- **YouTube** (left panel): a stand-alone **YouTube blocker** with its own switches for each part of YouTube, **Start…** (locked by default), **Unlock…** and its own schedules, plus a live status showing whether YouTube is being filtered right now. Every block page also has a YouTube card, so a regular block can hide parts of YouTube too. See [YouTube filter](#youtube-filter).
 - **Schedules:** recurring windows such as weekdays 09:00–17:00 or Fri–Sat 22:00–06:00. During a window the block activates automatically, with an optional lock.
 - **Tray menu:**
   - shows active blocks with their time left;
@@ -146,9 +146,14 @@ Blocking youtube.com outright is often too much: you need it for a tutorial or a
 | `search` | "For you", "People also watched", Mixes and Shorts mixed into search results |
 | `comments` | Comments |
 
-Rules belong to a block, like its websites and apps, and follow its timer, schedule and lock. Like websites and apps, they can be added but not removed while the block is **active and locked**.
+Rules can be used in two ways:
 
-**How it works.** While an active block has YouTube rules, the daemon:
+- **The YouTube blocker:** a built-in block that only holds YouTube rules, with its own start, lock and schedules (the **YouTube** page in the app, `open-turkey youtube …` on the command line). Start it locked with no time limit and the only way to switch it off is typing the unlock challenge.
+- **On a regular block**, next to its websites and apps, following that block's timer, schedule and lock.
+
+Whichever way, rules can be added but not removed while their block is **active and locked**. When several active blocks have rules, the filter hides everything any of them asks for.
+
+**How it works.** While any active block (the YouTube blocker included) has YouTube rules, the daemon:
 
 1. generates a certificate authority **in memory**. It is limited by an X.509 name constraint to `youtube.com` and its subdomains, so browsers reject anything it signs for any other site. Its private key is never written to disk, and a new one is made every time the filter starts;
 2. makes the browsers trust it **temporarily**: a managed policy (`CACertificatesWithConstraints`, Chrome/Chromium/Brave 132+) in its own `open-turkey-filter.json` file, plus a p11-kit trust anchor, which Firefox reads through the system store. Browsers pick both up without a restart;
@@ -231,10 +236,27 @@ open-turkey block remove social-media             # the block must be inactive
 
 ### 4) YouTube
 
+The stand-alone YouTube blocker has its own commands:
+
+```bash
+open-turkey youtube add home shorts related     # or: all  (open-turkey youtube add --help lists every rule)
+open-turkey youtube start --lock                # until you type the challenge: no time limit
+open-turkey youtube start --for 2h              # or a timed session (add --lock to lock it)
+open-turkey youtube status
+open-turkey youtube stop                        # only when unlocked
+open-turkey youtube unlock                      # typing challenge, then it switches off
+open-turkey youtube remove comments             # refused while it is locked
+
+open-turkey youtube schedule add --days mon-fri --from 09:00 --to 17:00 --lock
+open-turkey youtube schedule list
+open-turkey youtube schedule remove 3
+```
+
+A regular block can carry YouTube rules too, next to its websites and apps:
+
 ```bash
 open-turkey block add-youtube focus home shorts related   # or: all
 open-turkey block remove-youtube focus comments           # refused while the block is locked
-open-turkey block add-youtube --help                      # lists every rule
 ```
 
 A block with only YouTube rules can be started like any other.

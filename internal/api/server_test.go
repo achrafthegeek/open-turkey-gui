@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -64,7 +65,8 @@ func TestBlockLifecycleOverSocket(t *testing.T) {
 	ctx := context.Background()
 
 	st, err := c.Status(ctx)
-	if err != nil || len(st.Blocks) != 0 {
+	// A new database only holds the built-in YouTube block.
+	if err != nil || len(st.Blocks) != 1 || st.Blocks[0].Name != model.YouTubeBlock {
 		t.Fatalf("initial status = %+v, %v", st, err)
 	}
 
@@ -95,8 +97,9 @@ func TestBlockLifecycleOverSocket(t *testing.T) {
 		t.Fatal("layers should be applied")
 	}
 	st, _ = c.Status(ctx)
-	if !st.Blocks[0].Active || st.Blocks[0].ExpiresAt == nil {
-		t.Fatalf("status = %+v", st.Blocks[0])
+	sm := st.Blocks[slices.IndexFunc(st.Blocks, func(b model.BlockSummary) bool { return b.Name == "social media" })]
+	if !sm.Active || sm.ExpiresAt == nil {
+		t.Fatalf("status = %+v", sm)
 	}
 	wantCode(t, c.RemoveBlock(ctx, "social media"), model.ErrBlockActive)
 

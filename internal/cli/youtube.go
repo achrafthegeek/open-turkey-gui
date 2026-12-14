@@ -162,6 +162,167 @@ var youtubeFilterDevCmd = &cobra.Command{
 	},
 }
 
+// --------------------------------------------------------------------------
+// open-turkey youtube: the standalone YouTube blocker (the built-in block
+// model.YouTubeBlock), with its own rules, lock and schedules.
+// --------------------------------------------------------------------------
+
+var youtubeCmd = &cobra.Command{
+	Use:   "youtube",
+	Short: "The standalone YouTube blocker: its rules, lock and schedules",
+	Long: "The standalone YouTube blocker hides parts of YouTube on its own, separately from\n" +
+		"your blocks, with its own lock and schedules. Started with --lock and no --for,\n" +
+		"only the typing challenge (open-turkey youtube unlock) switches it off.\n\n" + youtubeRulesUsage(),
+	Example: "  open-turkey youtube add all\n" +
+		"  open-turkey youtube start --lock --lock-chars 1000\n" +
+		"  open-turkey youtube schedule add --days mon-fri --from 09:00 --to 18:00 --lock\n" +
+		"  open-turkey youtube unlock",
+}
+
+var youtubeStatusCmd = &cobra.Command{
+	Use:   "status",
+	Short: "Show the YouTube blocker's rules and state",
+	Args:  cobra.NoArgs,
+	RunE: withService(func(svc *core.Service, args []string) error {
+		b, err := svc.GetBlock(model.YouTubeBlock)
+		if err != nil {
+			return err
+		}
+		switch {
+		case b.Active && b.Locked:
+			fmt.Printf("YouTube blocker: on, LOCKED (%d characters to unlock)%s\n", b.LockChars, expirySuffix(b.ExpiresAt))
+		case b.Active:
+			fmt.Printf("YouTube blocker: on%s\n", expirySuffix(b.ExpiresAt))
+		default:
+			fmt.Println("YouTube blocker: off")
+		}
+		fmt.Println()
+		printList("Hidden", youtubeLabels(b.YouTube))
+		return nil
+	}),
+}
+
+var youtubeAddCmd = &cobra.Command{
+	Use:   "add [rules...]",
+	Short: "Hide parts of YouTube (see 'open-turkey youtube --help' for the rules)",
+	Args:  cobra.MinimumNArgs(1),
+	RunE: withService(func(svc *core.Service, args []string) error {
+		if err := svc.AddYouTube(model.YouTubeBlock, args); err != nil {
+			return err
+		}
+		fmt.Println("YouTube rules added.")
+		return nil
+	}),
+}
+
+var youtubeRemoveCmd = &cobra.Command{
+	Use:   "remove [rules...]",
+	Short: "Stop hiding parts of YouTube (refused while locked)",
+	Args:  cobra.MinimumNArgs(1),
+	RunE: withService(func(svc *core.Service, args []string) error {
+		if err := svc.RemoveYouTube(model.YouTubeBlock, args); err != nil {
+			return err
+		}
+		fmt.Println("YouTube rules removed.")
+		return nil
+	}),
+}
+
+// The lifecycle commands reuse start/stop/unlock/schedule add with the
+// built-in block's name (their flags have the same names).
+var youtubeStartCmd = &cobra.Command{
+	Use:   "start",
+	Short: "Switch the YouTube blocker on (optionally locked and/or timed)",
+	Args:  cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return startCmd.RunE(cmd, []string{model.YouTubeBlock})
+	},
+}
+
+var youtubeStopCmd = &cobra.Command{
+	Use:   "stop",
+	Short: "Switch the YouTube blocker off (only if not locked)",
+	Args:  cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return stopCmd.RunE(cmd, []string{model.YouTubeBlock})
+	},
+}
+
+var youtubeUnlockCmd = &cobra.Command{
+	Use:   "unlock",
+	Short: "Switch a locked YouTube blocker off by typing the challenge",
+	Args:  cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return unlockCmd.RunE(cmd, []string{model.YouTubeBlock})
+	},
+}
+
+var youtubeScheduleCmd = &cobra.Command{
+	Use:   "schedule",
+	Short: "Switch the YouTube blocker on automatically at set times",
+}
+
+var youtubeScheduleAddCmd = &cobra.Command{
+	Use:   "add",
+	Short: "Add a weekly window (optionally locked)",
+	Args:  cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return scheduleAddCmd.RunE(cmd, []string{model.YouTubeBlock})
+	},
+}
+
+var youtubeScheduleListCmd = &cobra.Command{
+	Use:   "list",
+	Short: "List the YouTube blocker's schedules",
+	Args:  cobra.NoArgs,
+	RunE: withService(func(svc *core.Service, args []string) error {
+		list, err := svc.ListSchedules()
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, s := range list {
+			if s.Block != model.YouTubeBlock {
+				continue
+			}
+			if !found {
+				fmt.Printf("%-4s %-16s %-13s %s\n", "ID", "DAYS", "TIME", "LOCK")
+				found = true
+			}
+			lockCol := "-"
+			if s.Locked {
+				lockCol = fmt.Sprintf("%d chars", s.LockChars)
+			}
+			fmt.Printf("%-4d %-16s %-13s %s\n", s.ID, core.FormatDays(s.Days),
+				core.FormatClock(s.StartMin)+"–"+core.FormatClock(s.EndMin), lockCol)
+		}
+		if !found {
+			fmt.Println("No YouTube schedules yet.")
+		}
+		return nil
+	}),
+}
+
+var youtubeScheduleRemoveCmd = &cobra.Command{
+	Use:   "remove [id]",
+	Short: "Remove a schedule (IDs from 'open-turkey youtube schedule list')",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return scheduleRemoveCmd.RunE(cmd, args)
+	},
+}
+
+func init() {
+	youtubeStartCmd.Flags().AddFlagSet(startCmd.Flags())
+	youtubeScheduleAddCmd.Flags().AddFlagSet(scheduleAddCmd.Flags())
+	youtubeScheduleAddCmd.MarkFlagRequired("from")
+	youtubeScheduleAddCmd.MarkFlagRequired("to")
+	youtubeScheduleCmd.AddCommand(youtubeScheduleAddCmd, youtubeScheduleListCmd, youtubeScheduleRemoveCmd)
+	youtubeCmd.AddCommand(youtubeStatusCmd, youtubeAddCmd, youtubeRemoveCmd,
+		youtubeStartCmd, youtubeStopCmd, youtubeUnlockCmd, youtubeScheduleCmd)
+	rootCmd.AddCommand(youtubeCmd)
+}
+
 func init() {
 	blockCmd.AddCommand(blockAddYouTubeCmd)
 	blockCmd.AddCommand(blockRemoveYouTubeCmd)

@@ -2,13 +2,14 @@
   import { ui, run, openBlock } from "../lib/state.svelte";
   import { api } from "../lib/api";
   import BlockCard from "./BlockCard.svelte";
+  import { isBuiltin } from "../lib/youtube";
 
   let newName = $state("");
   let creating = $state(false);
 
   // Active first, then by name.
   const blocks = $derived(
-    [...(ui.status?.blocks ?? [])].sort(
+    [...(ui.status?.blocks ?? [])].filter((b) => !isBuiltin(b.name)).sort(
       (a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name),
     ),
   );

@@ -63,7 +63,7 @@ var startCmd = &cobra.Command{
 			return err
 		}
 
-		msg := fmt.Sprintf("Block '%s' activated", name)
+		msg := fmt.Sprintf("Block '%s' activated", model.DisplayName(name))
 		if useLock {
 			if b, err := svc.GetBlock(name); err == nil {
 				lockChars = b.LockChars
@@ -87,7 +87,7 @@ var stopCmd = &cobra.Command{
 		if err := svc.Stop(args[0]); err != nil {
 			return err
 		}
-		fmt.Printf("Block '%s' deactivated\n", args[0])
+		fmt.Printf("Block '%s' deactivated\n", model.DisplayName(args[0]))
 		return nil
 	}),
 }
@@ -123,7 +123,7 @@ var unlockCmd = &cobra.Command{
 
 		fmt.Println()
 		fmt.Println("Unlock granted! Challenge completed.")
-		fmt.Printf("Block '%s' unlocked and deactivated\n", name)
+		fmt.Printf("Block '%s' unlocked and deactivated\n", model.DisplayName(name))
 		return nil
 	}),
 }
@@ -155,11 +155,14 @@ var statusCmd = &cobra.Command{
 
 		var active, inactive []string
 		for _, b := range st.Blocks {
+			if b.Name == model.YouTubeBlock && !b.Active && b.YouTubeCount == 0 {
+				continue // the YouTube blocker, never set up
+			}
 			if !b.Active {
-				inactive = append(inactive, "  "+b.Name)
+				inactive = append(inactive, "  "+model.DisplayName(b.Name))
 				continue
 			}
-			line := "  " + b.Name
+			line := "  " + model.DisplayName(b.Name)
 			if b.Locked {
 				line += fmt.Sprintf(" [LOCKED - %d chars]", b.LockChars)
 			}

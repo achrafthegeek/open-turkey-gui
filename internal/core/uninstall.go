@@ -44,11 +44,17 @@ func (s *Service) PrepareUninstall() error {
 			how = fmt.Sprintf("open-turkey unlock '%s'", b.BlockName)
 			state = "active and locked"
 		}
-		problems = append(problems, fmt.Sprintf("  - block '%s' is %s (run: %s)", b.BlockName, state, how))
+		if b.BlockName == model.YouTubeBlock {
+			how = "open-turkey youtube stop"
+			if b.Locked {
+				how = "open-turkey youtube unlock"
+			}
+		}
+		problems = append(problems, fmt.Sprintf("  - block '%s' is %s (run: %s)", model.DisplayName(b.BlockName), state, how))
 	}
 	for _, sc := range schedules {
 		problems = append(problems, fmt.Sprintf("  - schedule %d for block '%s' (%s %s-%s) exists (run: open-turkey block schedule remove %d)",
-			sc.ID, sc.BlockName, FormatDays(sc.Days), FormatClock(sc.StartMin), FormatClock(sc.EndMin), sc.ID))
+			sc.ID, model.DisplayName(sc.BlockName), FormatDays(sc.Days), FormatClock(sc.StartMin), FormatClock(sc.EndMin), sc.ID))
 	}
 	if len(problems) > 0 {
 		return newErr(model.ErrBlockActive,

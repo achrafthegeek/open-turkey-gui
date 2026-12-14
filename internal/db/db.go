@@ -988,6 +988,17 @@ func (d *DB) migrate() error {
 			return fmt.Errorf("failed to write database version: %w", err)
 		}
 	}
+
+	if version < 3 {
+		// v3: the built-in block behind the standalone YouTube blocker
+		// (model.YouTubeBlock). Reserved names start with ':'.
+		if _, err := d.conn.Exec("INSERT OR IGNORE INTO blocks (name) VALUES (':youtube')"); err != nil {
+			return fmt.Errorf("failed to create the YouTube block: %w", err)
+		}
+		if _, err := d.conn.Exec("PRAGMA user_version = 3"); err != nil {
+			return fmt.Errorf("failed to write database version: %w", err)
+		}
+	}
 	return nil
 }
 

@@ -481,3 +481,63 @@ func TestLockedBlockRefusesRemovals(t *testing.T) {
 	must(t, svc.Start("b", model.StartRequest{}))
 	must(t, svc.RemoveApps("b", []string{"discord"}))
 }
+
+func TestBuiltinYouTubeBlock(t *testing.T) {
+	svc, enf, c := newTestService(t)
+	yt := model.YouTubeBlock
+
+	wantCode(t, svc.CreateBlock(":mine"), model.ErrInvalid)
+	wantCode(t, svc.RemoveBlock(yt), model.ErrInvalid)
+	wantCode(t, svc.AddSites(yt, []string{"reddit.com"}), model.ErrInvalid)
+	wantCode(t, svc.AddApps(yt, []string{"discord"}), model.ErrInvalid)
+	wantCode(t, svc.Start(yt, model.StartRequest{}), model.ErrEmptyBlock)
+
+	// Locked with no timer: only the typing challenge ends it.
+	must(t, svc.AddYouTube(yt, []string{"home", "shorts"}))
+	must(t, svc.Start(yt, model.StartRequest{Lock: true, LockChars: 10}))
+	if !reflect.DeepEqual(enf.youtube, []string{"home", "shorts"}) {
+		t.Fatalf("youtube = %v", enf.youtube)
+	}
+	wantCode(t, svc.Stop(yt), model.ErrLocked)
+	wantCode(t, svc.RemoveYouTube(yt, []string{"home"}), model.ErrLocked)
+	c.t = c.t.Add(30 * 24 * time.Hour)
+	if _, err := svc.Enforce(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := svc.GetBlock(yt); !b.Active || !b.Locked {
+		t.Fatal("a locked block without a timer must stay on")
+	}
+	ch, err := svc.NewChallenge(yt)
+	must(t, err)
+	res, err := svc.Unlock(yt, ch, ch)
+	if err != nil || !res.OK {
+		t.Fatalf("unlock: %+v %v", res, err)
+	}
+	if enf.applied {
+		t.Fatal("layers should be cleared after unlocking")
+	}
+}
+
+// Schedules must fire for blocks that only have YouTube rules.
+func TestScheduleStartsYouTubeOnlyBlock(t *testing.T) {
+	svc, enf, c := newTestService(t)
+	must(t, svc.AddYouTube(model.YouTubeBlock, []string{"home"}))
+	// The test clock is Monday 10:00.
+	_, err := svc.CreateSchedule(model.Schedule{Block: model.YouTubeBlock, Days: model.Monday,
+		StartMin: 9 * 60, EndMin: 12 * 60, Locked: true, LockChars: 20})
+	must(t, err)
+	if _, err := svc.Enforce(); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := svc.GetBlock(model.YouTubeBlock)
+	if !b.Active || !b.Locked || !reflect.DeepEqual(enf.youtube, []string{"home"}) {
+		t.Fatalf("schedule didn't start the YouTube block: %+v, %v", b, enf.youtube)
+	}
+	c.t = c.t.Add(3 * time.Hour)
+	if _, err := svc.Enforce(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := svc.GetBlock(model.YouTubeBlock); b.Active {
+		t.Fatal("the block should end with the window")
+	}
+}

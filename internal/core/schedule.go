@@ -153,7 +153,7 @@ func (s *Service) tick(now time.Time) ([]string, error) {
 		return nil, err
 	}
 	for _, name := range expired {
-		events = append(events, fmt.Sprintf("block '%s' deactivated: timer expired", name))
+		events = append(events, fmt.Sprintf("block '%s' deactivated: timer expired", model.DisplayName(name)))
 		changed = true
 	}
 
@@ -183,18 +183,18 @@ func (s *Service) tick(now time.Time) ([]string, error) {
 			}
 			if ext {
 				events = append(events, fmt.Sprintf("block '%s': expiry extended to %s by schedule",
-					sc.BlockName, end.Format("15:04")))
+					model.DisplayName(sc.BlockName), end.Format("15:04")))
 				changed = true
 			}
-		case len(detail.Sites) == 0 && len(detail.Apps) == 0:
-			events = append(events, fmt.Sprintf("schedule for block '%s' skipped: block is empty", sc.BlockName))
+		case isEmpty(detail):
+			events = append(events, fmt.Sprintf("schedule for block '%s' skipped: block is empty", model.DisplayName(sc.BlockName)))
 		default:
 			endCopy := end
 			if err := s.db.ActivateBlock(sc.BlockName, sc.Locked, sc.LockChars, &endCopy); err != nil {
 				return events, err
 			}
 			events = append(events, fmt.Sprintf("block '%s' activated by schedule until %s",
-				sc.BlockName, end.Format("15:04")))
+				model.DisplayName(sc.BlockName), end.Format("15:04")))
 			changed = true
 		}
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { displayName } from "../lib/youtube";
   import { onMount } from "svelte";
   import Modal from "./Modal.svelte";
   import { api } from "../lib/api";
@@ -106,7 +107,7 @@
       const res = await api.unlock(name, challenge.id, input);
       attempts++;
       if (res.ok) {
-        toast(`Unlocked and stopped “${name}”`);
+        toast(`Unlocked and stopped “${displayName(name)}”`);
         refresh();
         onclose();
         return;
@@ -128,7 +129,7 @@
   }
 </script>
 
-<Modal title={`Unlock “${name}”`} subtitle="Type the text below exactly. Take a breath — do you really need this now?" width={640} {onclose}>
+<Modal title={`Unlock “${displayName(name)}”`} subtitle="Type the text below exactly. Take a breath — do you really need this now?" width={640} {onclose}>
   {#if failure}
     <div class="fail">
       {#if failure.position}

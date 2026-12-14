@@ -1,3 +1,16 @@
+// The standalone YouTube blocker is a built-in block (pkg/model.YouTubeBlock):
+// it has everything a block has (start, timer, lock, schedules) but only
+// YouTube rules, and it lives on the YouTube page, not in the Blocks list.
+export const YOUTUBE_BLOCK = ":youtube";
+
+export function isBuiltin(name: string): boolean {
+  return name.startsWith(":");
+}
+
+export function displayName(name: string): string {
+  return name === YOUTUBE_BLOCK ? "YouTube" : name;
+}
+
 // YouTube rules (pkg/model.YouTubeRules), in display order.
 
 export interface YouTubeRule {
