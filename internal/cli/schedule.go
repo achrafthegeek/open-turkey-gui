@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/brunodcdo/open-turkey/internal/core"
-	"github.com/brunodcdo/open-turkey/internal/lock"
-	"github.com/brunodcdo/open-turkey/pkg/model"
+	"github.com/achrafthegeek/open-turkey-gui/internal/core"
+	"github.com/achrafthegeek/open-turkey-gui/internal/lock"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 	"github.com/spf13/cobra"
 )
 

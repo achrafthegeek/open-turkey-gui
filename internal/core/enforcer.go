@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/brunodcdo/open-turkey/internal/blocker"
+	"github.com/achrafthegeek/open-turkey-gui/internal/blocker"
 )
 
 // Enforcer abstracts the system's blocking layers. It exists so the core can

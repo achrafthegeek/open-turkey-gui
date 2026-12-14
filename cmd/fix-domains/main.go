@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/brunodcdo/open-turkey/internal/blocker"
-	"github.com/brunodcdo/open-turkey/internal/db"
+	"github.com/achrafthegeek/open-turkey-gui/internal/blocker"
+	"github.com/achrafthegeek/open-turkey-gui/internal/db"
 )
 
 func main() {

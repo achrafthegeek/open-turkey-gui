@@ -1,8 +1,8 @@
-module github.com/brunodcdo/open-turkey/gui
+module github.com/achrafthegeek/open-turkey-gui/gui
 
 go 1.26.0
 
-require github.com/brunodcdo/open-turkey v0.0.0
+require github.com/achrafthegeek/open-turkey-gui v0.0.0
 
 require (
 	github.com/coder/websocket v1.8.14 // indirect
@@ -14,4 +14,4 @@ require (
 	golang.org/x/term v0.46.0 // indirect
 )
 
-replace github.com/brunodcdo/open-turkey => ../
+replace github.com/achrafthegeek/open-turkey-gui => ../

@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brunodcdo/open-turkey/pkg/apps"
-	"github.com/brunodcdo/open-turkey/pkg/client"
-	"github.com/brunodcdo/open-turkey/pkg/model"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/apps"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/client"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 

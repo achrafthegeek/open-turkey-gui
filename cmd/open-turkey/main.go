@@ -8,7 +8,7 @@
 package main
 
 import (
-	"github.com/brunodcdo/open-turkey/internal/cli"
+	"github.com/achrafthegeek/open-turkey-gui/internal/cli"
 )
 
 // main runs the CLI; cli.Execute prints any error and exits with a non-zero

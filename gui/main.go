@@ -19,8 +19,8 @@ import (
 	"io/fs"
 	"log"
 
-	"github.com/brunodcdo/open-turkey/pkg/client"
-	"github.com/brunodcdo/open-turkey/pkg/model"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/client"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )

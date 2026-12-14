@@ -19,7 +19,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/brunodcdo/open-turkey/pkg/model"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 )
 
 // DefaultSocket is where the daemon listens (created by systemd via RuntimeDirectory).

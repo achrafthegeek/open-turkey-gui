@@ -28,7 +28,7 @@
 package cli
 
 import (
-	"github.com/brunodcdo/open-turkey/internal/daemon"
+	"github.com/achrafthegeek/open-turkey-gui/internal/daemon"
 	"github.com/spf13/cobra"
 )
 

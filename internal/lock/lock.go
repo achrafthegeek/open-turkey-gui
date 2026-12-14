@@ -23,7 +23,7 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/brunodcdo/open-turkey/pkg/model"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 )
 
 // DefaultLockChars is the default challenge length.

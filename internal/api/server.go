@@ -27,8 +27,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/brunodcdo/open-turkey/internal/core"
-	"github.com/brunodcdo/open-turkey/pkg/model"
+	"github.com/achrafthegeek/open-turkey-gui/internal/core"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 )
 
 // ChallengeTTL is how long an issued unlock challenge stays valid.

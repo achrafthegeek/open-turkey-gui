@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brunodcdo/open-turkey/internal/core"
-	"github.com/brunodcdo/open-turkey/internal/db"
-	"github.com/brunodcdo/open-turkey/pkg/client"
-	"github.com/brunodcdo/open-turkey/pkg/model"
+	"github.com/achrafthegeek/open-turkey-gui/internal/core"
+	"github.com/achrafthegeek/open-turkey-gui/internal/db"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/client"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 )
 
 type nopEnforcer struct{ applied bool }

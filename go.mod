@@ -1,4 +1,4 @@
-module github.com/brunodcdo/open-turkey
+module github.com/achrafthegeek/open-turkey-gui
 
 go 1.25.6
 

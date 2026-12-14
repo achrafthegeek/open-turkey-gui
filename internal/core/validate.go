@@ -3,7 +3,7 @@ package core
 import (
 	"strings"
 
-	"github.com/brunodcdo/open-turkey/pkg/model"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 )
 
 // MinAppNameLen is the minimum length of a blocked process name.

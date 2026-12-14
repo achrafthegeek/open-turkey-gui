@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/brunodcdo/open-turkey/internal/db"
-	"github.com/brunodcdo/open-turkey/pkg/model"
+	"github.com/achrafthegeek/open-turkey-gui/internal/db"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 )
 
 // Error is a core error carrying a stable code (model.ErrorCode).

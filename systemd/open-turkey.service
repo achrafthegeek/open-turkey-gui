@@ -5,7 +5,7 @@
 # Service description shown by commands such as 'systemctl status'
 Description=Open Turkey - Productivity Blocker
 # Link to the project's documentation
-Documentation=https://github.com/brunodcdo/open-turkey
+Documentation=https://github.com/achrafthegeek/open-turkey-gui
 # Only start once the network is available
 After=network.target
 

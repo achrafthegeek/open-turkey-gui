@@ -20,10 +20,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brunodcdo/open-turkey/internal/blocker"
-	"github.com/brunodcdo/open-turkey/internal/db"
-	"github.com/brunodcdo/open-turkey/internal/lock"
-	"github.com/brunodcdo/open-turkey/pkg/model"
+	"github.com/achrafthegeek/open-turkey-gui/internal/blocker"
+	"github.com/achrafthegeek/open-turkey-gui/internal/db"
+	"github.com/achrafthegeek/open-turkey-gui/internal/lock"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 )
 
 // MaxLockChars caps the challenge length to rule out absurd values.

@@ -20,10 +20,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/brunodcdo/open-turkey/internal/api"
-	"github.com/brunodcdo/open-turkey/internal/core"
-	"github.com/brunodcdo/open-turkey/internal/db"
-	"github.com/brunodcdo/open-turkey/pkg/client"
+	"github.com/achrafthegeek/open-turkey-gui/internal/api"
+	"github.com/achrafthegeek/open-turkey-gui/internal/core"
+	"github.com/achrafthegeek/open-turkey-gui/internal/db"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/client"
 )
 
 // Interval is the time between enforcement cycles.

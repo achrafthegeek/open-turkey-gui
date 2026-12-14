@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brunodcdo/open-turkey/internal/db"
-	"github.com/brunodcdo/open-turkey/pkg/model"
+	"github.com/achrafthegeek/open-turkey-gui/internal/db"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 )
 
 // fakeEnforcer records the last applied state instead of touching the system.

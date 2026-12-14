@@ -27,8 +27,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/brunodcdo/open-turkey/internal/core"
-	"github.com/brunodcdo/open-turkey/internal/db"
+	"github.com/achrafthegeek/open-turkey-gui/internal/core"
+	"github.com/achrafthegeek/open-turkey-gui/internal/db"
 	"github.com/spf13/cobra"
 )
 

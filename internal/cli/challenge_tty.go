@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/brunodcdo/open-turkey/internal/lock"
-	"github.com/brunodcdo/open-turkey/pkg/model"
+	"github.com/achrafthegeek/open-turkey-gui/internal/lock"
+	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 )
 
 // promptChallenge shows the challenge in the terminal and reads what the user
