@@ -97,7 +97,7 @@ func menuSignature(ev StatusEvent) string {
 	}
 	var sb strings.Builder
 	for _, b := range ev.Status.Blocks {
-		fmt.Fprintf(&sb, "%s|%v|%v|%d|%d|%s;", b.Name, b.Active, b.Locked, b.SiteCount, b.AppCount,
+		fmt.Fprintf(&sb, "%s|%v|%v|%d|%d|%d|%s;", b.Name, b.Active, b.Locked, b.SiteCount, b.AppCount, b.YouTubeCount,
 			remaining(b.ExpiresAt, ev.Status.Now))
 	}
 	return sb.String()
@@ -120,7 +120,7 @@ func (t *tray) buildMenu(ev StatusEvent) *application.Menu {
 		for _, b := range blocks {
 			if b.Active {
 				active = append(active, b)
-			} else if b.SiteCount+b.AppCount > 0 {
+			} else if b.SiteCount+b.AppCount+b.YouTubeCount > 0 {
 				startable = append(startable, b)
 			}
 		}

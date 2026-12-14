@@ -10,14 +10,16 @@ import "time"
 
 // BlockSummary is the condensed view of a block (used in listings and status).
 type BlockSummary struct {
-	Name      string     `json:"name"`
-	SiteCount int        `json:"siteCount"`
-	AppCount  int        `json:"appCount"`
-	Active    bool       `json:"active"`
-	Locked    bool       `json:"locked"`
-	LockChars int        `json:"lockChars"`
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
-	CreatedAt string     `json:"createdAt"`
+	Name      string `json:"name"`
+	SiteCount int    `json:"siteCount"`
+	AppCount  int    `json:"appCount"`
+	// YouTubeCount is how many YouTube rules (YouTubeRules) the block has.
+	YouTubeCount int        `json:"youtubeCount"`
+	Active       bool       `json:"active"`
+	Locked       bool       `json:"locked"`
+	LockChars    int        `json:"lockChars"`
+	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
+	CreatedAt    string     `json:"createdAt"`
 }
 
 // Block holds all of a block's details, including the full lists.
@@ -25,12 +27,64 @@ type Block struct {
 	BlockSummary
 	Sites []string `json:"sites"`
 	Apps  []string `json:"apps"`
+	// YouTube lists the YouTube parts the block hides while active.
+	YouTube []string `json:"youtube"`
 }
 
 // Status is a snapshot of all blocks.
 type Status struct {
 	Blocks []BlockSummary `json:"blocks"`
 	Now    time.Time      `json:"now"`
+	// Filter is the YouTube filter's state. Only the daemon fills it in
+	// (the filter runs inside the daemon).
+	Filter *FilterStatus `json:"filter,omitempty"`
+}
+
+// YouTube rules: the parts of YouTube a block can hide. While a block with
+// rules is active, the daemon's YouTube filter hides the union of the rules
+// of every active block.
+const (
+	// YTHome hides the home page feed.
+	YTHome = "home"
+	// YTShorts hides Shorts everywhere and opens /shorts/ links as normal videos.
+	YTShorts = "shorts"
+	// YTRelated hides suggestions next to and after a video, end screens,
+	// and stops autoplay from jumping to a suggestion.
+	YTRelated = "related"
+	// YTSubscriptions hides the subscriptions feed.
+	YTSubscriptions = "subscriptions"
+	// YTExplore hides Explore, Trending and the other algorithmic feeds.
+	YTExplore = "explore"
+	// YTSearch hides the recommendation shelves mixed into search results.
+	YTSearch = "search"
+	// YTComments hides comments.
+	YTComments = "comments"
+)
+
+// YouTubeRules lists every YouTube rule, in display order.
+var YouTubeRules = []string{YTHome, YTShorts, YTRelated, YTSubscriptions, YTExplore, YTSearch, YTComments}
+
+// IsYouTubeRule reports whether r is a known YouTube rule.
+func IsYouTubeRule(r string) bool {
+	for _, k := range YouTubeRules {
+		if k == r {
+			return true
+		}
+	}
+	return false
+}
+
+// FilterStatus describes the YouTube filter running inside the daemon.
+type FilterStatus struct {
+	// Active: YouTube is currently routed through the filter.
+	Active bool `json:"active"`
+	// Rules are the rules being applied (union of the active blocks).
+	Rules []string `json:"rules"`
+	// FullyBlocked: an active block lists youtube.com as a website, so
+	// YouTube is blocked outright and the filter stays off.
+	FullyBlocked bool `json:"fullyBlocked,omitempty"`
+	// Error explains why the filter could not be switched on.
+	Error string `json:"error,omitempty"`
 }
 
 // Schedule is a recurring window during which a block is activated automatically.

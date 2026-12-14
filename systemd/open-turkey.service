@@ -16,6 +16,10 @@ Type=simple
 # Uses the real binary (open-turkey-bin), not the wrapper script,
 # because systemd already runs it as root — no sudo needed.
 ExecStart=/usr/local/bin/open-turkey-bin daemon
+# Removes the YouTube filter's traces (its /etc/hosts section, browser policy
+# files and trust anchor) whenever the daemon stops, including after a crash.
+# Site and app blocks are NOT touched here: they persist across restarts.
+ExecStopPost=/usr/local/bin/open-turkey-bin filter-cleanup
 # Restart the service automatically if it fails
 Restart=always
 # Wait 5 seconds before restarting

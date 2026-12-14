@@ -139,6 +139,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/blocks/{name}/sites", listHandler(s.svc.RemoveSites))
 	mux.HandleFunc("POST /v1/blocks/{name}/apps", listHandler(s.svc.AddApps))
 	mux.HandleFunc("DELETE /v1/blocks/{name}/apps", listHandler(s.svc.RemoveApps))
+	mux.HandleFunc("POST /v1/blocks/{name}/youtube", listHandler(s.svc.AddYouTube))
+	mux.HandleFunc("DELETE /v1/blocks/{name}/youtube", listHandler(s.svc.RemoveYouTube))
 
 	mux.HandleFunc("POST /v1/blocks/{name}/start", func(w http.ResponseWriter, r *http.Request) {
 		var req model.StartRequest

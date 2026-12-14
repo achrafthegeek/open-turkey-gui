@@ -16,6 +16,7 @@
 //   - open-turkey block remove-site [block] [domains...]
 //   - open-turkey block add-app [block] [processes...]
 //   - open-turkey block remove-app [block] [processes...]
+//   - open-turkey block add-youtube|remove-youtube [block] [rules...] (see youtube.go)
 //   - open-turkey block list
 //   - open-turkey block info [name]
 //   - open-turkey block remove [name]
@@ -166,9 +167,9 @@ var blockListCmd = &cobra.Command{
 			fmt.Println("No blocks yet.")
 			return nil
 		}
-		fmt.Printf("%-20s %-6s %-6s %s\n", "BLOCK", "SITES", "APPS", "CREATED")
+		fmt.Printf("%-20s %-6s %-6s %-8s %s\n", "BLOCK", "SITES", "APPS", "YOUTUBE", "CREATED")
 		for _, b := range st.Blocks {
-			fmt.Printf("%-20s %-6d %-6d %s\n", b.Name, b.SiteCount, b.AppCount, b.CreatedAt)
+			fmt.Printf("%-20s %-6d %-6d %-8d %s\n", b.Name, b.SiteCount, b.AppCount, b.YouTubeCount, b.CreatedAt)
 		}
 		return nil
 	}),
@@ -200,6 +201,8 @@ var blockInfoCmd = &cobra.Command{
 		printList("Blocked sites", b.Sites)
 		fmt.Println()
 		printList("Blocked apps", b.Apps)
+		fmt.Println()
+		printList("Hidden on YouTube", youtubeLabels(b.YouTube))
 		return nil
 	}),
 }

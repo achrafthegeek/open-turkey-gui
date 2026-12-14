@@ -172,6 +172,16 @@ func (c *Client) RemoveApps(ctx context.Context, name string, apps []string) err
 	return c.do(ctx, http.MethodDelete, blockPath(name, "/apps"), model.ListRequest{Items: apps}, nil)
 }
 
+// AddYouTube adds YouTube rules (model.YouTubeRules) to a block.
+func (c *Client) AddYouTube(ctx context.Context, name string, rules []string) error {
+	return c.do(ctx, http.MethodPost, blockPath(name, "/youtube"), model.ListRequest{Items: rules}, nil)
+}
+
+// RemoveYouTube removes YouTube rules from a block (refused while locked).
+func (c *Client) RemoveYouTube(ctx context.Context, name string, rules []string) error {
+	return c.do(ctx, http.MethodDelete, blockPath(name, "/youtube"), model.ListRequest{Items: rules}, nil)
+}
+
 // Start activates a block.
 func (c *Client) Start(ctx context.Context, name string, opts model.StartRequest) error {
 	return c.do(ctx, http.MethodPost, blockPath(name, "/start"), opts, nil)

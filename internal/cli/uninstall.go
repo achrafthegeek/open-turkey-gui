@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/achrafthegeek/open-turkey-gui/internal/core"
+	"github.com/achrafthegeek/open-turkey-gui/internal/ytfilter"
 	"github.com/spf13/cobra"
 )
 
@@ -18,6 +19,9 @@ var uninstallCheckCmd = &cobra.Command{
 	Args:   cobra.NoArgs,
 	RunE: withService(func(svc *core.Service, args []string) error {
 		if err := svc.PrepareUninstall(); err != nil {
+			return err
+		}
+		if err := ytfilter.Cleanup(); err != nil {
 			return err
 		}
 		fmt.Println("No active blocks or schedules: blocking layers removed.")

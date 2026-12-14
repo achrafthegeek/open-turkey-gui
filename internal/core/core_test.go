@@ -12,25 +12,25 @@ import (
 
 // fakeEnforcer records the last applied state instead of touching the system.
 type fakeEnforcer struct {
-	domains, apps []string
-	applied       bool
-	applies       int
-	clears        int
-	ensures       int
+	domains, apps, youtube []string
+	applied                bool
+	applies                int
+	clears                 int
+	ensures                int
 }
 
-func (f *fakeEnforcer) Apply(d, a []string) error {
-	f.domains, f.apps, f.applied = d, a, true
+func (f *fakeEnforcer) Apply(s Spec) error {
+	f.domains, f.apps, f.youtube, f.applied = s.Domains, s.Apps, s.YouTube, true
 	f.applies++
 	return nil
 }
-func (f *fakeEnforcer) Ensure(d, a []string) error {
-	f.domains, f.apps, f.applied = d, a, true
+func (f *fakeEnforcer) Ensure(s Spec) error {
+	f.domains, f.apps, f.youtube, f.applied = s.Domains, s.Apps, s.YouTube, true
 	f.ensures++
 	return nil
 }
 func (f *fakeEnforcer) Clear() error {
-	f.domains, f.apps, f.applied = nil, nil, false
+	f.domains, f.apps, f.youtube, f.applied = nil, nil, nil, false
 	f.clears++
 	return nil
 }
@@ -351,6 +351,95 @@ func TestValidateAppName(t *testing.T) {
 	for _, ok := range []string{"discord", "telegram-desktop", "steam", "com.discordapp.Discord", "vlc"} {
 		if err := validateAppName(ok); err != nil {
 			t.Errorf("validateAppName(%q) = %v", ok, err)
+		}
+	}
+}
+
+func TestYouTubeOnlyBlockStartsAndMerges(t *testing.T) {
+	svc, enf, _ := newTestService(t)
+	must(t, svc.CreateBlock("yt"))
+	must(t, svc.AddYouTube("yt", []string{"Shorts", "home"}))
+	must(t, svc.Start("yt", model.StartRequest{}))
+	if !reflect.DeepEqual(enf.youtube, []string{"home", "shorts"}) {
+		t.Fatalf("youtube = %v", enf.youtube)
+	}
+
+	// A second active block adds its rules (union, no duplicates).
+	must(t, svc.CreateBlock("more"))
+	must(t, svc.AddYouTube("more", []string{"shorts", "comments"}))
+	must(t, svc.Start("more", model.StartRequest{}))
+	if !reflect.DeepEqual(enf.youtube, []string{"comments", "home", "shorts"}) {
+		t.Fatalf("youtube = %v", enf.youtube)
+	}
+
+	// Adding a rule to an active block applies at once.
+	must(t, svc.AddYouTube("yt", []string{"related"}))
+	if !reflect.DeepEqual(enf.youtube, []string{"comments", "home", "related", "shorts"}) {
+		t.Fatalf("youtube = %v", enf.youtube)
+	}
+
+	b, err := svc.GetBlock("yt")
+	must(t, err)
+	if b.YouTubeCount != 3 || len(b.YouTube) != 3 {
+		t.Fatalf("block = %+v", b)
+	}
+}
+
+func TestYouTubeRuleValidation(t *testing.T) {
+	svc, _, _ := newTestService(t)
+	must(t, svc.CreateBlock("yt"))
+	if err := svc.AddYouTube("yt", []string{"cats"}); CodeOf(err) != model.ErrInvalid {
+		t.Fatalf("unknown rule: %v", err)
+	}
+	must(t, svc.AddYouTube("yt", []string{"all"}))
+	b, err := svc.GetBlock("yt")
+	must(t, err)
+	if len(b.YouTube) != len(model.YouTubeRules) {
+		t.Fatalf("all: %v", b.YouTube)
+	}
+}
+
+func TestYouTubeRemovalRefusedWhileLocked(t *testing.T) {
+	svc, enf, _ := newTestService(t)
+	must(t, svc.CreateBlock("yt"))
+	must(t, svc.AddYouTube("yt", []string{"home", "shorts"}))
+	must(t, svc.Start("yt", model.StartRequest{Lock: true, LockChars: 10}))
+
+	if err := svc.RemoveYouTube("yt", []string{"shorts"}); CodeOf(err) != model.ErrLocked {
+		t.Fatalf("want locked, got %v", err)
+	}
+	// Adding more is always allowed.
+	must(t, svc.AddYouTube("yt", []string{"comments"}))
+	if !reflect.DeepEqual(enf.youtube, []string{"comments", "home", "shorts"}) {
+		t.Fatalf("youtube = %v", enf.youtube)
+	}
+}
+
+func TestRemovingLastYouTubeRuleDeactivates(t *testing.T) {
+	svc, enf, _ := newTestService(t)
+	must(t, svc.CreateBlock("yt"))
+	must(t, svc.AddYouTube("yt", []string{"home"}))
+	must(t, svc.Start("yt", model.StartRequest{}))
+	must(t, svc.RemoveYouTube("yt", []string{"home"}))
+	b, err := svc.GetBlock("yt")
+	must(t, err)
+	if b.Active || enf.applied {
+		t.Fatalf("an empty block must be deactivated: %+v, applied=%v", b, enf.applied)
+	}
+}
+
+func TestSpecYouTubeFullyBlocked(t *testing.T) {
+	for _, tc := range []struct {
+		domains []string
+		want    bool
+	}{
+		{[]string{"reddit.com"}, false},
+		{[]string{"youtube.com"}, true},
+		{[]string{"https://www.youtube.com/"}, true},
+		{[]string{"music.youtube.com"}, false},
+	} {
+		if got := (Spec{Domains: tc.domains}).YouTubeFullyBlocked(); got != tc.want {
+			t.Errorf("%v: got %v", tc.domains, got)
 		}
 	}
 }

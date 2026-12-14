@@ -9,6 +9,7 @@ This fork adds:
 - a **desktop app** with a **system tray** icon;
 - an **app picker** that lists installed and running apps;
 - **timed blocks** and **weekly schedules**;
+- a **YouTube filter** that hides the home feed, Shorts, suggestions, autoplay, comments and the other algorithmic feeds, in every browser and without an extension;
 - a local API that lets the daemon and the GUI talk to each other;
 - an English translation of the whole codebase.
 
@@ -108,6 +109,7 @@ Closing the window keeps Open Turkey running in the tray. **The daemon does all 
   - The challenge is drawn as an image, so you can't copy it.
   - Pasting and dropping text are disabled.
   - If you make a mistake, it shows where the first error is.
+- **YouTube** (left panel, and a card on every block page): switches for each part of YouTube to hide while the block is active, a **Hide everything** shortcut, and a live status showing whether YouTube is being filtered right now. See [YouTube filter](#youtube-filter).
 - **Schedules:** recurring windows such as weekdays 09:00–17:00 or Fri–Sat 22:00–06:00. During a window the block activates automatically, with an optional lock.
 - **Tray menu:**
   - shows active blocks with their time left;
@@ -129,6 +131,39 @@ Open Turkey doesn't rely on one mechanism that's easy to get around. Each active
 4. **Process kill:** stops blocked apps that are running (SIGKILL).
 
 The hosts and firewall layers work below the browser, so blocking still applies to browsers installed through Snap or Flatpak, which may not read the system-wide browser policy file.
+
+## YouTube filter
+
+Blocking youtube.com outright is often too much: you need it for a tutorial or a talk, and then the recommendations pull you in. A block can instead hide the parts of YouTube that are built to keep you watching, while search and the videos you look for keep working:
+
+| Rule | What it hides |
+|---|---|
+| `home` | The home page feed (the page shows a short message instead) |
+| `shorts` | Shorts shelves, tabs and links; a Short you open plays as a normal video |
+| `related` | Suggestions next to and after a video, end screens, YouTube Mixes, and autoplay into a suggestion (playlists you picked keep working) |
+| `subscriptions` | The subscriptions feed |
+| `explore` | Explore, Trending, Gaming, Music, News and the other algorithmic feeds |
+| `search` | "For you", "People also watched", Mixes and Shorts mixed into search results |
+| `comments` | Comments |
+
+Rules belong to a block, like its websites and apps, and follow its timer, schedule and lock. While a block is **active and locked**, rules can be added but not removed.
+
+**How it works.** While an active block has YouTube rules, the daemon:
+
+1. generates a certificate authority **in memory**. It is limited by an X.509 name constraint to `youtube.com` and its subdomains, so browsers reject anything it signs for any other site. Its private key is never written to disk, and a new one is made every time the filter starts;
+2. makes the browsers trust it **temporarily**: a managed policy (`CACertificatesWithConstraints`, Chrome/Chromium/Brave 132+) in its own `open-turkey-filter.json` file, plus a p11-kit trust anchor, which Firefox reads through the system store. Browsers pick both up without a restart;
+3. points `youtube.com`, `www.youtube.com` and `m.youtube.com` at a local filter (`127.42.42.42:443`) in its own `/etc/hosts` section. The filter forwards every request to the real YouTube and adds a small style sheet and script to its pages. Videos and images are fetched directly from YouTube's CDNs and never pass through it.
+
+The page script checks with the filter every second, so open tabs follow rule changes within about a second. When the last block with YouTube rules ends, the hosts section is removed, open tabs go back to normal **without a reload**, and two minutes later the filter stops and the policy files and anchor are removed. They are also removed when the service stops (including after a crash, through `ExecStopPost`) and when it starts. **Nothing is ever written to a browser profile.**
+
+Limits:
+
+- Browsers installed through **Snap or Flatpak** don't use the system trust store or policies, so they show a certificate error on YouTube while the filter is on.
+- After a block starts, **reload** YouTube tabs that were already open.
+- `music.youtube.com` and YouTube videos embedded on other sites aren't filtered.
+- The filter runs inside the service: stopping the service turns it off. Site and app blocks stay in place.
+- If an active block lists `youtube.com` as a website, YouTube is blocked outright and the filter stays off.
+- YouTube changes its pages from time to time. Every page selector lives in [`internal/ytfilter/assets/`](internal/ytfilter/assets/), so a fix stays in one place.
 
 ## Concepts
 
@@ -193,7 +228,17 @@ open-turkey block remove social-media             # the block must be inactive
 - If removing an item leaves an active block empty, the block is deactivated.
 - App names must be at least 3 characters long. Names that would match essential processes (Open Turkey itself, the shell, the desktop session, `systemd`…) are rejected. The reason is that an app matches whenever its name appears anywhere in a process's command line.
 
-### 4) Schedules
+### 4) YouTube
+
+```bash
+open-turkey block add-youtube focus home shorts related   # or: all
+open-turkey block remove-youtube focus comments           # refused while the block is locked
+open-turkey block add-youtube --help                      # lists every rule
+```
+
+A block with only YouTube rules can be started like any other.
+
+### 5) Schedules
 
 ```bash
 open-turkey block schedule add work --days mon-fri --from 09:00 --to 17:00
@@ -232,6 +277,14 @@ You can work on the GUI without root by running a fake daemon that never touches
 make build && make gui
 OPEN_TURKEY_SOCKET=$XDG_RUNTIME_DIR/ot-dev.sock ./open-turkey daemon --dry-run --db /tmp/ot-dev.db
 OPEN_TURKEY_SOCKET=$XDG_RUNTIME_DIR/ot-dev.sock ./open-turkey-gui
+```
+
+To work on the YouTube filter's selectors against live YouTube, run its server alone and use a throwaway browser profile. This touches neither `/etc/hosts` nor any trust store:
+
+```bash
+./open-turkey youtube-filter-dev --listen 127.0.0.1:8443 --rules all   # SIGUSR1 toggles it on/off
+chromium --user-data-dir=/tmp/ot-yt --ignore-certificate-errors \
+  --host-resolver-rules="MAP www.youtube.com 127.0.0.1:8443" https://www.youtube.com
 ```
 
 Tests: `CGO_ENABLED=0 go build ./... && go test ./...`. The architecture is described in [CLAUDE.md](CLAUDE.md).

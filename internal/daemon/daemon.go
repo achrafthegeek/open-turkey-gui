@@ -7,8 +7,12 @@
 //     flushes iptables, it reapplies them. It also kills blocked apps'
 //     processes on every cycle.
 //  2. API: serves the GUI over HTTP/JSON on a Unix socket (see internal/api).
+//  3. YouTube filter: hosts the filter (internal/ytfilter) while an active
+//     block has YouTube rules.
 //
-// SIGTERM/SIGINT trigger a graceful shutdown.
+// SIGTERM/SIGINT trigger a graceful shutdown. Site and app blocks stay in
+// place across a restart; the YouTube filter is switched off (it can't run
+// without the daemon) and comes back as soon as the daemon starts again.
 package daemon
 
 import (
@@ -23,6 +27,7 @@ import (
 	"github.com/achrafthegeek/open-turkey-gui/internal/api"
 	"github.com/achrafthegeek/open-turkey-gui/internal/core"
 	"github.com/achrafthegeek/open-turkey-gui/internal/db"
+	"github.com/achrafthegeek/open-turkey-gui/internal/ytfilter"
 	"github.com/achrafthegeek/open-turkey-gui/pkg/client"
 )
 
@@ -54,10 +59,18 @@ func Run(opts Options) error {
 	}
 	defer database.Close()
 
-	var enf core.Enforcer = core.SystemEnforcer{}
+	var enf core.Enforcer
+	var filter *ytfilter.Controller
 	if opts.DryRun {
 		log.Println("daemon: --dry-run mode: no blocking layer will be changed")
 		enf = &core.LogEnforcer{}
+	} else {
+		// Leftovers of a previous run that didn't stop cleanly (crash, kill -9).
+		if err := ytfilter.Cleanup(); err != nil {
+			log.Printf("daemon: YouTube filter cleanup: %v", err)
+		}
+		filter = ytfilter.NewController(ytfilter.DefaultAddr)
+		enf = core.SystemEnforcer{Filter: filter}
 	}
 	svc := core.New(database, enf)
 
@@ -95,6 +108,9 @@ func Run(opts Options) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			srv.Shutdown(ctx)
 			cancel()
+			if filter != nil {
+				filter.Shutdown()
+			}
 			return nil
 		}
 	}

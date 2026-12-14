@@ -75,11 +75,13 @@ type Block struct {
 	Name      string
 	SiteCount int
 	AppCount  int
-	CreatedAt string
-	Active    bool
-	Locked    bool
-	LockChars int
-	ExpiresAt *time.Time
+	// YouTubeCount is the number of YouTube rules (see model.YouTubeRules).
+	YouTubeCount int
+	CreatedAt    string
+	Active       bool
+	Locked       bool
+	LockChars    int
+	ExpiresAt    *time.Time
 }
 
 // BlockDetail holds everything about a single block, including the full
@@ -89,6 +91,7 @@ type BlockDetail struct {
 	Name      string
 	Sites     []string
 	Apps      []string
+	YouTube   []string // YouTube rules (see model.YouTubeRules)
 	Active    bool
 	Locked    bool
 	LockChars int
@@ -102,6 +105,7 @@ type ActiveBlockDetail struct {
 	BlockName string
 	Sites     []string
 	Apps      []string
+	YouTube   []string
 	Locked    bool
 	LockChars int
 	ExpiresAt *time.Time
@@ -429,6 +433,7 @@ func (d *DB) ListBlocks() ([]Block, error) {
 			b.name,
 			COUNT(DISTINCT s.id) AS site_count,
 			COUNT(DISTINCT a.id) AS app_count,
+			COUNT(DISTINCT y.id) AS youtube_count,
 			b.created_at,
 			CASE WHEN ab.id IS NOT NULL THEN 1 ELSE 0 END AS active,
 			COALESCE(ab.locked, 0) AS locked,
@@ -437,6 +442,7 @@ func (d *DB) ListBlocks() ([]Block, error) {
 		FROM blocks b
 		LEFT JOIN sites s ON s.block_id = b.id
 		LEFT JOIN apps  a ON a.block_id = b.id
+		LEFT JOIN youtube_rules y ON y.block_id = b.id
 		LEFT JOIN active_blocks ab ON ab.block_id = b.id
 		GROUP BY b.id
 		ORDER BY b.name
@@ -453,7 +459,7 @@ func (d *DB) ListBlocks() ([]Block, error) {
 	var blocks []Block
 	for rows.Next() {
 		var b Block
-		if err := rows.Scan(&b.ID, &b.Name, &b.SiteCount, &b.AppCount, &b.CreatedAt,
+		if err := rows.Scan(&b.ID, &b.Name, &b.SiteCount, &b.AppCount, &b.YouTubeCount, &b.CreatedAt,
 			&b.Active, &b.Locked, &b.LockChars, scanTime(&b.ExpiresAt)); err != nil {
 			return nil, fmt.Errorf("failed to read block row: %w", err)
 		}
@@ -508,6 +514,11 @@ func (d *DB) GetBlock(name string) (*BlockDetail, error) {
 	}
 
 	detail.Apps, err = d.getBlockApps(detail.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	detail.YouTube, err = d.getBlockYouTube(detail.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -669,6 +680,11 @@ func (d *DB) GetActiveBlocks() ([]ActiveBlockDetail, error) {
 		}
 
 		abd.Apps, err = d.getBlockApps(blockID)
+		if err != nil {
+			return nil, err
+		}
+
+		abd.YouTube, err = d.getBlockYouTube(blockID)
 		if err != nil {
 			return nil, err
 		}
@@ -953,6 +969,25 @@ func (d *DB) migrate() error {
 			return fmt.Errorf("failed to write database version: %w", err)
 		}
 	}
+
+	if version < 2 {
+		// v2: YouTube rules (the parts of YouTube a block hides; see
+		// model.YouTubeRules). UNIQUE so adding a rule twice is harmless.
+		if _, err := d.conn.Exec(`
+			CREATE TABLE IF NOT EXISTS youtube_rules (
+			    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+			    block_id INTEGER NOT NULL,
+			    rule     TEXT NOT NULL,
+			    UNIQUE (block_id, rule),
+			    FOREIGN KEY (block_id) REFERENCES blocks(id) ON DELETE CASCADE
+			)
+		`); err != nil {
+			return fmt.Errorf("failed to create youtube_rules table: %w", err)
+		}
+		if _, err := d.conn.Exec("PRAGMA user_version = 2"); err != nil {
+			return fmt.Errorf("failed to write database version: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -1087,4 +1122,78 @@ func (d *DB) getBlockApps(blockID int) ([]string, error) {
 	}
 
 	return apps, nil
+}
+
+// --------------------------------------------------------------------------
+// YouTube rules
+// --------------------------------------------------------------------------
+
+// AddYouTubeRules adds YouTube rules to a block. Rules the block already has
+// are ignored (adding is idempotent, which suits on/off switches).
+func (d *DB) AddYouTubeRules(blockName string, rules []string) error {
+	blockID, err := d.getBlockID(blockName)
+	if err != nil {
+		return err
+	}
+	tx, err := d.conn.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	for _, r := range rules {
+		if _, err := tx.Exec("INSERT OR IGNORE INTO youtube_rules (block_id, rule) VALUES (?, ?)", blockID, r); err != nil {
+			return fmt.Errorf("failed to add YouTube rule '%s' to block '%s': %w", r, blockName, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to save YouTube rules for block '%s': %w", blockName, err)
+	}
+	return nil
+}
+
+// RemoveYouTubeRules removes YouTube rules from a block. Rules the block
+// doesn't have are ignored.
+func (d *DB) RemoveYouTubeRules(blockName string, rules []string) error {
+	blockID, err := d.getBlockID(blockName)
+	if err != nil {
+		return err
+	}
+	tx, err := d.conn.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	for _, r := range rules {
+		if _, err := tx.Exec("DELETE FROM youtube_rules WHERE block_id = ? AND rule = ?", blockID, r); err != nil {
+			return fmt.Errorf("failed to remove YouTube rule '%s' from block '%s': %w", r, blockName, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to save YouTube rules for block '%s': %w", blockName, err)
+	}
+	return nil
+}
+
+// getBlockYouTube returns the YouTube rules of a block, by ID.
+func (d *DB) getBlockYouTube(blockID int) ([]string, error) {
+	rows, err := d.conn.Query("SELECT rule FROM youtube_rules WHERE block_id = ? ORDER BY rule", blockID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch block YouTube rules: %w", err)
+	}
+	defer rows.Close()
+
+	var rules []string
+	for rows.Next() {
+		var r string
+		if err := rows.Scan(&r); err != nil {
+			return nil, fmt.Errorf("failed to read YouTube rule: %w", err)
+		}
+		rules = append(rules, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to iterate YouTube rules: %w", err)
+	}
+	return rules, nil
 }

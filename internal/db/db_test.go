@@ -73,3 +73,60 @@ func TestExpiryRoundTrip(t *testing.T) {
 		t.Fatalf("at deadline: %v %v", names, err)
 	}
 }
+
+func TestYouTubeRules(t *testing.T) {
+	d, err := OpenDB(filepath.Join(t.TempDir(), "yt.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.CreateBlock("focus"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.AddSites("focus", []string{"reddit.com"}); err != nil {
+		t.Fatal(err)
+	}
+	// Adding twice is harmless (on/off switches).
+	for i := 0; i < 2; i++ {
+		if err := d.AddYouTubeRules("focus", []string{"shorts", "home"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := d.GetBlock("focus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.YouTube; len(got) != 2 || got[0] != "home" || got[1] != "shorts" {
+		t.Fatalf("YouTube = %v", got)
+	}
+	list, err := d.ListBlocks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list[0].YouTubeCount != 2 || list[0].SiteCount != 1 {
+		t.Fatalf("counts: %+v", list[0])
+	}
+
+	if err := d.ActivateBlock("focus", false, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	active, err := d.GetActiveBlocks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(active) != 1 || len(active[0].YouTube) != 2 {
+		t.Fatalf("active: %+v", active)
+	}
+
+	// Removing a rule the block doesn't have is ignored.
+	if err := d.RemoveYouTubeRules("focus", []string{"home", "comments"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = d.GetBlock("focus")
+	if len(b.YouTube) != 1 || b.YouTube[0] != "shorts" {
+		t.Fatalf("after removal: %v", b.YouTube)
+	}
+	if err := d.AddYouTubeRules("missing", []string{"home"}); err == nil {
+		t.Fatal("unknown block must fail")
+	}
+}

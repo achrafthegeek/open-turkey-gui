@@ -16,6 +16,7 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -60,15 +61,19 @@ func (s *Service) Status() (model.Status, error) {
 	out := model.Status{Blocks: make([]model.BlockSummary, 0, len(blocks)), Now: s.now()}
 	for _, b := range blocks {
 		out.Blocks = append(out.Blocks, model.BlockSummary{
-			Name:      b.Name,
-			SiteCount: b.SiteCount,
-			AppCount:  b.AppCount,
-			Active:    b.Active,
-			Locked:    b.Locked,
-			LockChars: b.LockChars,
-			ExpiresAt: b.ExpiresAt,
-			CreatedAt: b.CreatedAt,
+			Name:         b.Name,
+			SiteCount:    b.SiteCount,
+			AppCount:     b.AppCount,
+			YouTubeCount: b.YouTubeCount,
+			Active:       b.Active,
+			Locked:       b.Locked,
+			LockChars:    b.LockChars,
+			ExpiresAt:    b.ExpiresAt,
+			CreatedAt:    b.CreatedAt,
 		})
+	}
+	if r, ok := s.enf.(filterReporter); ok {
+		out.Filter = r.FilterStatus()
 	}
 	return out, nil
 }
@@ -87,17 +92,19 @@ func (s *Service) getBlock(name string) (model.Block, error) {
 	}
 	return model.Block{
 		BlockSummary: model.BlockSummary{
-			Name:      d.Name,
-			SiteCount: len(d.Sites),
-			AppCount:  len(d.Apps),
-			Active:    d.Active,
-			Locked:    d.Locked,
-			LockChars: d.LockChars,
-			ExpiresAt: d.ExpiresAt,
-			CreatedAt: d.CreatedAt,
+			Name:         d.Name,
+			SiteCount:    len(d.Sites),
+			AppCount:     len(d.Apps),
+			YouTubeCount: len(d.YouTube),
+			Active:       d.Active,
+			Locked:       d.Locked,
+			LockChars:    d.LockChars,
+			ExpiresAt:    d.ExpiresAt,
+			CreatedAt:    d.CreatedAt,
 		},
-		Sites: nonNil(d.Sites),
-		Apps:  nonNil(d.Apps),
+		Sites:   nonNil(d.Sites),
+		Apps:    nonNil(d.Apps),
+		YouTube: nonNil(d.YouTube),
 	}, nil
 }
 
@@ -199,6 +206,68 @@ func (s *Service) RemoveApps(name string, apps []string) error {
 	return s.afterRemoval(name)
 }
 
+// AddYouTube adds YouTube rules (model.YouTubeRules) to a block. "all" adds
+// every rule. If the block is active, the filter picks them up immediately.
+func (s *Service) AddYouTube(name string, rules []string) error {
+	clean, err := youtubeRules(rules)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if err := s.db.AddYouTubeRules(name, clean); err != nil {
+		return err
+	}
+	return s.reapplyIfActive(name)
+}
+
+// RemoveYouTube removes YouTube rules from a block. Unlike sites and apps,
+// this is refused while the block is active and locked: switching a part of
+// YouTube back on is exactly the impulse the lock is there to slow down.
+func (s *Service) RemoveYouTube(name string, rules []string) error {
+	clean, err := youtubeRules(rules)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	detail, err := s.db.GetBlock(name)
+	if err != nil {
+		return err
+	}
+	if detail.Active && detail.Locked {
+		return newErr(model.ErrLocked,
+			"block '%s' is locked: its YouTube rules can't be turned off until it ends or is unlocked", name)
+	}
+	if err := s.db.RemoveYouTubeRules(name, clean); err != nil {
+		return err
+	}
+	return s.afterRemoval(name)
+}
+
+// youtubeRules validates rule names ("all" expands to every rule).
+func youtubeRules(in []string) ([]string, error) {
+	var out []string
+	for _, r := range trimNonEmpty(in) {
+		r = strings.ToLower(r)
+		switch {
+		case r == "all":
+			out = append(out, model.YouTubeRules...)
+		case model.IsYouTubeRule(r):
+			out = append(out, r)
+		default:
+			return nil, newErr(model.ErrInvalid,
+				"unknown YouTube rule '%s' (valid: %s, or all)", r, strings.Join(model.YouTubeRules, ", "))
+		}
+	}
+	if len(out) == 0 {
+		return nil, newErr(model.ErrInvalid, "no YouTube rule given")
+	}
+	return out, nil
+}
+
 // ============================================================================
 // Lifecycle: start / stop / unlock
 // ============================================================================
@@ -227,9 +296,9 @@ func (s *Service) Start(name string, opts model.StartRequest) error {
 	if err != nil {
 		return err
 	}
-	if len(detail.Sites) == 0 && len(detail.Apps) == 0 {
+	if isEmpty(detail) {
 		return newErr(model.ErrEmptyBlock,
-			"block '%s' has no sites or apps configured. Add some with 'open-turkey block add-site' or 'open-turkey block add-app'", name)
+			"block '%s' has nothing to block. Add sites, apps or YouTube rules with 'open-turkey block add-site', 'add-app' or 'add-youtube'", name)
 	}
 	if detail.Active {
 		return newErr(model.ErrAlreadyActive, "block '%s' is already active", name)
@@ -349,12 +418,7 @@ func (s *Service) Enforce() ([]string, error) {
 		return events, s.enf.Clear()
 	}
 
-	var domains, apps []string
-	for _, b := range active {
-		domains = append(domains, b.Sites...)
-		apps = append(apps, b.Apps...)
-	}
-	return events, s.enf.Ensure(domains, apps)
+	return events, s.enf.Ensure(specOf(active))
 }
 
 // Reapply rebuilds (or removes) every layer from the database.
@@ -371,14 +435,6 @@ func (s *Service) Reapply() error {
 // reapply: if there are still active blocks, reapply everything with the
 // remaining domains/apps; otherwise, remove the layers.
 func (s *Service) reapply() error {
-	domains, err := s.db.GetAllBlockedDomains()
-	if err != nil {
-		return err
-	}
-	apps, err := s.db.GetAllBlockedApps()
-	if err != nil {
-		return err
-	}
 	active, err := s.db.GetActiveBlocks()
 	if err != nil {
 		return err
@@ -386,7 +442,32 @@ func (s *Service) reapply() error {
 	if len(active) == 0 {
 		return s.enf.Clear()
 	}
-	return s.enf.Apply(domains, apps)
+	return s.enf.Apply(specOf(active))
+}
+
+// specOf merges what every active block asks to block (sorted, no duplicates).
+func specOf(active []db.ActiveBlockDetail) Spec {
+	var domains, apps, yt []string
+	for _, b := range active {
+		domains = append(domains, b.Sites...)
+		apps = append(apps, b.Apps...)
+		yt = append(yt, b.YouTube...)
+	}
+	return Spec{Domains: uniqueSorted(domains), Apps: uniqueSorted(apps), YouTube: uniqueSorted(yt)}
+}
+
+func uniqueSorted(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := slices.Clone(in)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// isEmpty: the block has nothing to block (no sites, apps or YouTube rules).
+func isEmpty(d *db.BlockDetail) bool {
+	return len(d.Sites) == 0 && len(d.Apps) == 0 && len(d.YouTube) == 0
 }
 
 func (s *Service) reapplyIfActive(name string) error {
@@ -407,7 +488,7 @@ func (s *Service) afterRemoval(name string) error {
 	if !detail.Active {
 		return nil
 	}
-	if len(detail.Sites) == 0 && len(detail.Apps) == 0 {
+	if isEmpty(detail) {
 		if err := s.db.DeactivateBlock(name); err != nil {
 			return err
 		}

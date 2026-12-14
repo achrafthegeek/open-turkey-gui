@@ -43,7 +43,13 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 )
+
+// hostsMu serializes every read-modify-write of /etc/hosts within this
+// process: the daemon writes the main section and the YouTube filter's
+// section from different goroutines.
+var hostsMu sync.Mutex
 
 // hostsPath is the path of the Linux hosts file.
 // This file exists on every Unix/Linux system and is read automatically by the
@@ -75,6 +81,9 @@ const (
 // DIFFERENT domains by the system. If we blocked only one, the user could get
 // in through the other.
 func ApplyHosts(domains []string) error {
+	hostsMu.Lock()
+	defer hostsMu.Unlock()
+
 	// Step 1: Read the current content of /etc/hosts.
 	// We must preserve everything that is already there (system entries such
 	// as "127.0.0.1 localhost") and only add/update our section.
@@ -147,6 +156,9 @@ func ApplyHosts(domains []string) error {
 // blocker. It removes ONLY the lines between our markers, preserving the rest
 // of the file.
 func RemoveHosts() error {
+	hostsMu.Lock()
+	defer hostsMu.Unlock()
+
 	// Step 1: Read the current content.
 	content, err := os.ReadFile(hostsPath)
 	if err != nil {
@@ -186,15 +198,15 @@ func IsHostsApplied(domains []string) bool {
 	// Check 1: Do the markers exist?
 	// If not, Open Turkey never wrote to this file or someone removed our
 	// section manually.
-	if !strings.Contains(text, beginMarker) || !strings.Contains(text, endMarker) {
-		return false
-	}
-
+	//
 	// Check 2: Extract only the content of our section.
 	// We check the domains INSIDE the section rather than the whole file,
 	// because the user may have their own entries for these domains outside
 	// our section (unlikely, but possible).
-	section := extractOpenTurkeySection(text)
+	section, found := extractSection(text, beginMarker, endMarker)
+	if !found {
+		return false
+	}
 
 	// Check 3: Is every expected domain present?
 	for _, domain := range domains {
@@ -229,81 +241,78 @@ func IsHostsApplied(domains []string) bool {
 	return true
 }
 
-// removeOpenTurkeySection removes everything between the BEGIN and END markers
-// (inclusive).
+// removeOpenTurkeySection removes the main Open Turkey section (markers
+// included). It is used both by ApplyHosts (to clean up before rewriting)
+// and by RemoveHosts. Other sections (such as the YouTube filter's) are kept.
+func removeOpenTurkeySection(content string) string {
+	return removeSection(content, beginMarker, endMarker)
+}
+
+// extractOpenTurkeySection returns only the content of the main section.
 //
-// It is a helper used both by ApplyHosts (to clean up before rewriting) and by
-// RemoveHosts (to remove the block).
+// Used by IsHostsApplied to check which domains are blocked without being
+// confused by entries outside our section.
+func extractOpenTurkeySection(content string) string {
+	section, _ := extractSection(content, beginMarker, endMarker)
+	return section
+}
+
+// removeSection removes everything between the begin and end marker lines
+// (inclusive). Markers are compared as whole lines, so "# BEGIN OPEN-TURKEY"
+// never matches "# BEGIN OPEN-TURKEY-FILTER".
 //
 // The algorithm walks the file line by line:
 //   - While OUTSIDE the markers, keep the line
 //   - On BEGIN, start skipping lines
 //   - On END, stop skipping (and skip the END line itself too)
 //   - What remains is the original system content, untouched
-func removeOpenTurkeySection(content string) string {
+func removeSection(content, begin, end string) string {
 	lines := strings.Split(content, "\n")
 	var result []string
-
-	// inSection works as an on/off switch:
-	// false = outside the Open Turkey section (keep the line)
-	// true  = inside the section (skip the line)
 	inSection := false
 
 	for _, line := range lines {
-		// Start of our section — skip everything from here on.
-		if strings.TrimSpace(line) == beginMarker {
+		switch strings.TrimSpace(line) {
+		case begin:
 			inSection = true
 			continue
-		}
-
-		// End of our section — go back to keeping lines.
-		if strings.TrimSpace(line) == endMarker {
+		case end:
 			inSection = false
 			continue
 		}
-
-		// Outside the section, keep the line as-is.
 		if !inSection {
 			result = append(result, line)
 		}
 	}
 
-	// Join the lines back into a single text.
-	// Strip extra trailing blank lines to keep the file clean.
-	finalText := strings.Join(result, "\n")
-	finalText = strings.TrimRight(finalText, "\n")
-
-	// If the file is not empty, make sure it ends with a newline (Unix
-	// convention — text files should end with a newline so tools like "cat"
-	// behave correctly).
+	// Strip extra trailing blank lines to keep the file clean, and end with a
+	// newline (Unix convention) if anything is left.
+	finalText := strings.TrimRight(strings.Join(result, "\n"), "\n")
 	if finalText != "" {
 		finalText += "\n"
 	}
-
 	return finalText
 }
 
-// extractOpenTurkeySection returns only the content between the markers.
-//
-// Used by IsHostsApplied to check which domains are blocked without being
-// confused by entries outside our section.
-func extractOpenTurkeySection(content string) string {
-	lines := strings.Split(content, "\n")
+// extractSection returns the lines between the begin and end marker lines,
+// and whether a complete section (both markers) was found.
+func extractSection(content, begin, end string) (string, bool) {
 	var section []string
 	inSection := false
-
-	for _, line := range lines {
-		if strings.TrimSpace(line) == beginMarker {
+	for _, line := range strings.Split(content, "\n") {
+		switch strings.TrimSpace(line) {
+		case begin:
 			inSection = true
 			continue
-		}
-		if strings.TrimSpace(line) == endMarker {
-			break // Found the end, no need to keep going.
+		case end:
+			if inSection {
+				return strings.Join(section, "\n"), true
+			}
+			continue
 		}
 		if inSection {
 			section = append(section, line)
 		}
 	}
-
-	return strings.Join(section, "\n")
+	return strings.Join(section, "\n"), false
 }

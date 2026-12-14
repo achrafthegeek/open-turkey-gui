@@ -9,8 +9,9 @@ export const ui = $state({
   status: null as Status | null,
   // Local clock (ms), updated every second for the countdowns.
   now: Date.now(),
-  view: "blocks" as "blocks" | "schedules",
+  view: "blocks" as "blocks" | "youtube" | "schedules",
   block: null as string | null, // block open in the editor
+  youtubeBlock: null as string | null, // block selected on the YouTube page
   startDialog: null as string | null,
   unlockDialog: null as string | null,
 });

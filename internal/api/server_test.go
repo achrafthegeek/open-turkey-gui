@@ -16,9 +16,9 @@ import (
 
 type nopEnforcer struct{ applied bool }
 
-func (n *nopEnforcer) Apply(_, _ []string) error  { n.applied = true; return nil }
-func (n *nopEnforcer) Ensure(_, _ []string) error { n.applied = true; return nil }
-func (n *nopEnforcer) Clear() error               { n.applied = false; return nil }
+func (n *nopEnforcer) Apply(core.Spec) error  { n.applied = true; return nil }
+func (n *nopEnforcer) Ensure(core.Spec) error { n.applied = true; return nil }
+func (n *nopEnforcer) Clear() error           { n.applied = false; return nil }
 
 // setup starts the server on a real Unix socket and returns a client pointed at it.
 func setup(t *testing.T) (*client.Client, *Server, *nopEnforcer) {

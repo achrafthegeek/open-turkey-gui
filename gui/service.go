@@ -170,6 +170,20 @@ func (g *GUI) RemoveApps(name string, procs []string) error {
 	return g.after(g.c.RemoveApps(ctx, name, procs))
 }
 
+// AddYouTube adds YouTube rules (pkg/model.YouTubeRules) to a block.
+func (g *GUI) AddYouTube(name string, rules []string) error {
+	ctx, cancel := g.ctx()
+	defer cancel()
+	return g.after(g.c.AddYouTube(ctx, name, rules))
+}
+
+// RemoveYouTube removes YouTube rules from a block (refused while locked).
+func (g *GUI) RemoveYouTube(name string, rules []string) error {
+	ctx, cancel := g.ctx()
+	defer cancel()
+	return g.after(g.c.RemoveYouTube(ctx, name, rules))
+}
+
 // Start activates a block.
 func (g *GUI) Start(name string, opts model.StartRequest) error {
 	ctx, cancel := g.ctx()

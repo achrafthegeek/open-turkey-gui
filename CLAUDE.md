@@ -2,8 +2,8 @@
 
 Productivity blocker for Linux: a command-line tool (CLI) plus a `systemd` service.
 
-Blocking is organized into **blocks** (named groups) of **sites** (domains) and
-**apps** (process names). When a block is activated, a systemd daemon keeps
+Blocking is organized into **blocks** (named groups) of **sites** (domains),
+**apps** (process names) and **YouTube rules**. When a block is activated, a systemd daemon keeps
 making sure the blocking layers stay applied.
 
 ## Build
@@ -59,6 +59,25 @@ OPEN_TURKEY_SOCKET=$XDG_RUNTIME_DIR/ot-dev.sock ./open-turkey-gui
   from the code→message map in `frontend/src/lib/errors.ts`.
 - **Blocking layers** (`internal/blocker/`): `/etc/hosts`, iptables firewall,
   browser policies (Firefox/Chrome/Chromium/Brave) and process killing.
+  The enforcer receives one `core.Spec{Domains, Apps, YouTube}` (merged from
+  the active blocks).
+- **YouTube filter** (`internal/ytfilter/`): per-block YouTube rules
+  (`model.YouTubeRules`: home, shorts, related, subscriptions, explore,
+  search, comments). Runs only inside the daemon (`SystemEnforcer.Filter`; the
+  CLI saves rules and the daemon applies them on its next cycle). In-memory CA
+  name-constrained to youtube.com → temporary trust (Chromium-family
+  `open-turkey-filter.json` with `CACertificatesWithConstraints`, p11-kit
+  `trust anchor` for Firefox) → its own `/etc/hosts` section
+  (`# BEGIN OPEN-TURKEY-FILTER`) pointing YouTube at `127.42.42.42:443`, a
+  reverse proxy that injects `assets/filter.css` + `assets/filter.js` (with the
+  page's CSP nonce) and strips autoplay/Mix data. The page script polls
+  `/__open-turkey/state` every second, so turning off is instant without a
+  reload. Off = remove hosts section, pass-through for 2 min, then stop and
+  remove trust; `filter-cleanup` (systemd `ExecStopPost`, daemon start,
+  uninstall) removes every trace. ALL YouTube page knowledge (selectors, page
+  types) lives in `assets/`; test against live YouTube with the hidden
+  `youtube-filter-dev` command (see README "Development"). Removing YouTube
+  rules is refused while the block is active and locked.
 - **Daemon** (`internal/daemon/`): systemd service; every 5s calls
   `core.Enforce()` (expires timers, fires schedules, re-applies layers that
   were changed by hand) and serves the API.
@@ -82,6 +101,8 @@ app id), the icon and the autostart entry in `/etc/xdg/autostart/` (starts with 
 
 Full usage and examples are in `README.md`. Summary:
 `block create|add-site|add-app|remove-site|remove-app|list|info|remove`,
-`block schedule add|list|remove`, `start [--lock] [--lock-chars N] [--for 1h]`,
-`stop`, `unlock`, `status`. Hidden: `uninstall-check` (used by `make uninstall`, which is refused
+`block add-youtube|remove-youtube`, `block schedule add|list|remove`,
+`start [--lock] [--lock-chars N] [--for 1h]`,
+`stop`, `unlock`, `status`. Hidden: `filter-cleanup` (systemd `ExecStopPost`), `youtube-filter-dev`
+(filter server alone, for selector work), `uninstall-check` (used by `make uninstall`, which is refused
 while any block is active or any schedule exists; on success it clears the layers).

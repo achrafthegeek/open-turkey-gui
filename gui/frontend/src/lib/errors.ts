@@ -10,7 +10,7 @@ const messages: Record<string, string> = {
   not_active: "This block isn't active.",
   locked: "This block is locked. Use Unlock and complete the typing challenge.",
   not_locked: "This block isn't locked. You can stop it directly.",
-  empty_block: "Add at least one website or app before starting this block.",
+  empty_block: "Add at least one website, app or YouTube rule before starting this block.",
   block_active: "Stop this block before deleting it.",
   unsafe_app_name:
     "That name can't be blocked: it's too short or would also match an essential system process (Open Turkey itself, your desktop, shell…). Use a more specific process name.",

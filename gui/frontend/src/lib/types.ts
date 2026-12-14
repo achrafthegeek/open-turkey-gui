@@ -4,6 +4,7 @@ export interface BlockSummary {
   name: string;
   siteCount: number;
   appCount: number;
+  youtubeCount: number;
   active: boolean;
   locked: boolean;
   lockChars: number;
@@ -14,11 +15,21 @@ export interface BlockSummary {
 export interface Block extends BlockSummary {
   sites: string[];
   apps: string[];
+  youtube: string[];
+}
+
+// The YouTube filter running in the daemon (pkg/model.FilterStatus).
+export interface FilterStatus {
+  active: boolean;
+  rules: string[];
+  fullyBlocked?: boolean;
+  error?: string;
 }
 
 export interface Status {
   blocks: BlockSummary[];
   now: string;
+  filter?: FilterStatus;
 }
 
 export interface StatusEvent {

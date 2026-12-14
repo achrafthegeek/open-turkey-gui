@@ -1,0 +1,103 @@
+/* Open Turkey YouTube filter.
+   Every rule is gated on html[data-ot-rules~="<rule>"], which filter.js sets
+   while the filter is on and removes the moment it goes off. Pages that only
+   exist to serve recommendations are blanked through html[data-ot-blank]. */
+
+/* ---- Blanked pages (home, subscriptions, explore/trending, Shorts) ---- */
+html[data-ot-blank] ytd-page-manager > * {
+  display: none !important;
+}
+html[data-ot-blank] ytd-page-manager::before {
+  display: block;
+  flex: 1 1 100%;
+  padding: 22vh 24px 0;
+  white-space: pre-line;
+  text-align: center;
+  font: 500 16px/1.6 Roboto, Arial, sans-serif;
+  color: var(--yt-spec-text-secondary, #909090);
+  content: "Hidden by Open Turkey.\A Use the search bar to find what you came for.";
+}
+html[data-ot-blank="home"] ytd-page-manager::before {
+  content: "Your home feed is hidden by Open Turkey.\A Use the search bar to find what you came for.";
+}
+html[data-ot-blank="subscriptions"] ytd-page-manager::before {
+  content: "The subscriptions feed is hidden by Open Turkey.\A Open a channel to see its videos.";
+}
+/* Same pages by their type, in case the script hasn't run yet. */
+html[data-ot-rules~="home"] ytd-browse[page-subtype="home"],
+html[data-ot-rules~="subscriptions"] ytd-browse[page-subtype="subscriptions"],
+html[data-ot-rules~="explore"] ytd-browse[page-subtype="trending"],
+html[data-ot-rules~="explore"] ytd-browse[page-subtype="explore"],
+html[data-ot-rules~="shorts"] ytd-shorts {
+  display: none !important;
+}
+
+/* ---- Shorts ---- */
+html[data-ot-rules~="shorts"] ytd-reel-shelf-renderer,
+html[data-ot-rules~="shorts"] ytd-rich-shelf-renderer[is-shorts],
+html[data-ot-rules~="shorts"] ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
+html[data-ot-rules~="shorts"] grid-shelf-view-model:has(:is(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, a[href^="/shorts/"])),
+html[data-ot-rules~="shorts"] :is(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2),
+html[data-ot-rules~="shorts"] :is(ytd-video-renderer, ytd-grid-video-renderer, ytd-compact-video-renderer, ytd-rich-item-renderer, ytd-playlist-video-renderer, yt-lockup-view-model):has(a[href^="/shorts/"]),
+html[data-ot-rules~="shorts"] :is(ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer):has(a[href^="/shorts"], a[title="Shorts"]),
+html[data-ot-rules~="shorts"] ytd-mini-guide-entry-renderer[aria-label="Shorts"],
+html[data-ot-rules~="shorts"] yt-tab-shape[tab-title="Shorts"],
+html[data-ot-rules~="shorts"] [data-ot-shorts],
+html[data-ot-rules~="shorts"] tp-yt-paper-tab:has(> .tab-content[title="Shorts"]) {
+  display: none !important;
+}
+
+/* ---- Suggestions next to and after videos, end screens, autoplay ---- */
+html[data-ot-rules~="related"] ytd-watch-flexy #related,
+html[data-ot-rules~="related"] ytd-watch-next-secondary-results-renderer,
+html[data-ot-rules~="related"][data-ot-mix] ytd-playlist-panel-renderer,
+html[data-ot-rules~="related"] .ytp-endscreen-content,
+html[data-ot-rules~="related"] .html5-endscreen,
+html[data-ot-rules~="related"] .ytp-ce-element,
+html[data-ot-rules~="related"] .ytp-autonav-endscreen-countdown-overlay,
+html[data-ot-rules~="related"] .ytp-autonav-endscreen-upnext-container,
+html[data-ot-rules~="related"] .ytp-fullscreen-grid,
+html[data-ot-rules~="related"] .ytp-fullscreen-grid-stills-container,
+html[data-ot-rules~="related"] .ytp-fullerscreen-edu-button,
+html[data-ot-rules~="related"] .ytp-pause-overlay,
+html[data-ot-rules~="related"] .ytp-videowall-still,
+html[data-ot-rules~="related"] .ytp-modern-videowall-still,
+html[data-ot-rules~="related"] .ytp-suggested-action,
+html[data-ot-rules~="related"] .ytp-cards-teaser,
+html[data-ot-rules~="related"] .ytp-cards-button,
+html[data-ot-rules~="related"]:not([data-ot-list]) .ytp-autonav-toggle-button-container,
+html[data-ot-rules~="related"]:not([data-ot-list]) .ytp-autonav-toggle,
+html[data-ot-rules~="related"]:not([data-ot-list]) .ytp-next-button {
+  display: none !important;
+}
+
+/* ---- Subscriptions feed ---- */
+html[data-ot-rules~="subscriptions"] :is(ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer):has(a[href="/feed/subscriptions"]),
+html[data-ot-rules~="subscriptions"] ytd-mini-guide-entry-renderer[aria-label="Subscriptions"] {
+  display: none !important;
+}
+
+/* ---- Explore, Trending and other algorithmic feeds ---- */
+html[data-ot-rules~="explore"] ytd-guide-section-renderer:has(a:is([href="/feed/trending"], [href^="/feed/explore"], [href="/gaming"], [href="/feed/storefront"], [href="/podcasts"], [href^="/channel/UC-9-kyTW8ZkZNDHQJ6FgpwQ"], [href^="/channel/UCEgdi0XIXXZ-qJOFPf4JSKw"], [href^="/channel/UCYfdidRxbB8Qhf0Nx7ioOYw"])),
+html[data-ot-rules~="explore"] :is(ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer):has(a:is([href="/feed/trending"], [href^="/feed/explore"], [href="/gaming"], [href="/feed/storefront"], [href="/podcasts"])) {
+  display: none !important;
+}
+
+/* ---- Recommendations mixed into search results ---- */
+html[data-ot-rules~="search"] ytd-search ytd-shelf-renderer,
+html[data-ot-rules~="search"] ytd-search ytd-horizontal-card-list-renderer,
+html[data-ot-rules~="search"] ytd-search ytd-reel-shelf-renderer,
+html[data-ot-rules~="search"] ytd-search grid-shelf-view-model,
+html[data-ot-rules~="search"] ytd-search ytd-rich-shelf-renderer,
+html[data-ot-rules~="search"] ytd-search ytd-radio-renderer,
+html[data-ot-rules~="search"] ytd-search yt-lockup-view-model:has(a[href*="start_radio=1"]) {
+  display: none !important;
+}
+
+/* ---- Comments ---- */
+html[data-ot-rules~="comments"] ytd-comments#comments,
+html[data-ot-rules~="comments"] ytd-watch-flexy #comments,
+html[data-ot-rules~="comments"] ytd-comments-entry-point-header-renderer,
+html[data-ot-rules~="comments"] ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-comments-section"] {
+  display: none !important;
+}

@@ -6,7 +6,7 @@
 
   let { block }: { block: BlockSummary } = $props();
 
-  const empty = $derived(block.siteCount + block.appCount === 0);
+  const empty = $derived(block.siteCount + block.appCount + block.youtubeCount === 0);
   const left = $derived(block.expiresAt ? new Date(block.expiresAt).getTime() - ui.now : null);
 </script>
 
@@ -26,6 +26,7 @@
   <div class="counts dim">
     <span><strong>{block.siteCount}</strong> {block.siteCount === 1 ? "website" : "websites"}</span>
     <span><strong>{block.appCount}</strong> {block.appCount === 1 ? "app" : "apps"}</span>
+    {#if block.youtubeCount}<span><strong>▶ {block.youtubeCount}</strong> YouTube</span>{/if}
   </div>
 
   <div class="timer">
@@ -35,7 +36,7 @@
     {:else if block.active}
       <span class="faint">Until stopped</span>
     {:else if empty}
-      <span class="faint">Add websites or apps to start</span>
+      <span class="faint">Add websites, apps or YouTube rules to start</span>
     {:else}
       <span class="faint">Ready</span>
     {/if}

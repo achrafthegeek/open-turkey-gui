@@ -4,6 +4,7 @@
   import type { Block } from "../lib/types";
   import { formatRemaining, formatTime, splitItems } from "../lib/format";
   import AppPicker from "./AppPicker.svelte";
+  import YouTubeRules from "./YouTubeRules.svelte";
 
   let { name }: { name: string } = $props();
 
@@ -18,7 +19,9 @@
   // the details, so the view reflects actions taken from the CLI or the tray.
   const summary = $derived(ui.status?.blocks.find((b) => b.name === name));
   const sig = $derived(
-    summary ? `${summary.siteCount}|${summary.appCount}|${summary.active}|${summary.locked}|${summary.expiresAt}` : "",
+    summary
+      ? `${summary.siteCount}|${summary.appCount}|${summary.youtubeCount}|${summary.active}|${summary.locked}|${summary.expiresAt}`
+      : "",
   );
 
   async function load() {
@@ -36,7 +39,7 @@
   });
 
   const left = $derived(block?.expiresAt ? new Date(block.expiresAt).getTime() - ui.now : null);
-  const empty = $derived(!!block && block.sites.length + block.apps.length === 0);
+  const empty = $derived(!!block && block.sites.length + block.apps.length + block.youtube.length === 0);
 
   // App blocking also matches the name as a substring of the command line,
   // so short names can match too many processes.
@@ -124,7 +127,7 @@
         {/if}
       </div>
     {:else if empty}
-      <p class="hint dim">Add at least one website or app, then start the block.</p>
+      <p class="hint dim">Add at least one website, app or YouTube rule, then start the block.</p>
     {/if}
 
     <div class="cols">
@@ -174,6 +177,15 @@
             <li class="none faint">No apps</li>
           {/each}
         </ul>
+      </section>
+
+      <section class="card yt">
+        <div class="sec-head">
+          <h3>YouTube</h3>
+          <span class="faint">{block.youtube.length} / 7</span>
+        </div>
+        <p class="help faint">Hide the parts of YouTube that pull you in, in every browser. Applies while the block is active.</p>
+        <YouTubeRules {block} onchange={load} />
       </section>
     </div>
   {:else}
@@ -249,6 +261,10 @@
     gap: 10px;
     padding: 16px;
     min-height: 240px;
+  }
+  section.yt {
+    grid-column: 1 / -1;
+    min-height: 0;
   }
   .sec-head {
     display: flex;
