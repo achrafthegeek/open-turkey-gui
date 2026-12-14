@@ -1,6 +1,8 @@
 # Open Turkey
 
-A command-line productivity blocker for Linux, backed by a `systemd` service.
+A productivity blocker for Linux (command-line tool plus optional desktop app), backed by a `systemd` service.
+
+> **Credits:** Open Turkey was created by **Bruno Oliveira** ([@bdcdo](https://github.com/bdcdo)) — original project: [github.com/bdcdo/open-turkey](https://github.com/bdcdo/open-turkey). This fork adds a desktop GUI (Wails + Svelte) with a system tray, timed blocks, weekly schedules, a local API for the daemon, and an English translation of the codebase. All credit for the original design and the blocking engine goes to him.
 
 Open Turkey is an open-source, Linux-native alternative to [Cold Turkey](https://getcoldturkey.com/): it blocks distracting websites and applications and keeps them blocked, even against your own attempts to undo it on impulse. Where Cold Turkey is paid and centered on Windows/macOS, Open Turkey is free, built in Go, and designed around the way Linux actually enforces policy.
 
@@ -203,6 +205,11 @@ journalctl -u open-turkey | grep api:
 sudo make uninstall
 ```
 
+## Credits
+
+- **Bruno Oliveira** ([@bdcdo](https://github.com/bdcdo)) — original author of Open Turkey: CLI, daemon and the four blocking layers. Upstream: <https://github.com/bdcdo/open-turkey>.
+- **Achraf Khadraoui** ([@achrafthegeek](https://github.com/achrafthegeek)) — desktop GUI, system tray, timers and schedules, daemon API, English translation.
+
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). Original work © 2026 Bruno Oliveira; modifications © 2026 Achraf Khadraoui.
