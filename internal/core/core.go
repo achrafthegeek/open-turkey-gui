@@ -6,7 +6,8 @@
 //
 //   - an empty block cannot be activated;
 //   - a locked block refuses "stop" and can only be released via the typing
-//     challenge;
+//     challenge; while it is active, nothing can be removed from it either
+//     (only added), so emptying it can't get around the lock;
 //   - an active block that becomes empty is deactivated;
 //   - after any change to active blocks, ALL layers are reapplied (or
 //     removed, if nothing is active anymore).
@@ -155,8 +156,8 @@ func (s *Service) AddSites(name string, domains []string) error {
 	return s.reapplyIfActive(name)
 }
 
-// RemoveSites removes domains from a block. Allowed even on locked blocks
-// (removing one site does not lift blocking for the rest).
+// RemoveSites removes domains from a block. Refused while the block is
+// active and locked (see refuseIfLocked).
 func (s *Service) RemoveSites(name string, domains []string) error {
 	norm := normalizeDomains(domains)
 	if len(norm) == 0 {
@@ -165,6 +166,9 @@ func (s *Service) RemoveSites(name string, domains []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if err := s.refuseIfLocked(name, "sites"); err != nil {
+		return err
+	}
 	if err := s.db.RemoveSites(name, norm); err != nil {
 		return err
 	}
@@ -191,7 +195,8 @@ func (s *Service) AddApps(name string, apps []string) error {
 	return s.reapplyIfActive(name)
 }
 
-// RemoveApps removes process names from a block.
+// RemoveApps removes process names from a block. Refused while the block
+// is active and locked (see refuseIfLocked).
 func (s *Service) RemoveApps(name string, apps []string) error {
 	clean := trimNonEmpty(apps)
 	if len(clean) == 0 {
@@ -200,6 +205,9 @@ func (s *Service) RemoveApps(name string, apps []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if err := s.refuseIfLocked(name, "apps"); err != nil {
+		return err
+	}
 	if err := s.db.RemoveApps(name, clean); err != nil {
 		return err
 	}
@@ -222,9 +230,8 @@ func (s *Service) AddYouTube(name string, rules []string) error {
 	return s.reapplyIfActive(name)
 }
 
-// RemoveYouTube removes YouTube rules from a block. Unlike sites and apps,
-// this is refused while the block is active and locked: switching a part of
-// YouTube back on is exactly the impulse the lock is there to slow down.
+// RemoveYouTube removes YouTube rules from a block. Refused while the block
+// is active and locked (see refuseIfLocked).
 func (s *Service) RemoveYouTube(name string, rules []string) error {
 	clean, err := youtubeRules(rules)
 	if err != nil {
@@ -233,13 +240,8 @@ func (s *Service) RemoveYouTube(name string, rules []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	detail, err := s.db.GetBlock(name)
-	if err != nil {
+	if err := s.refuseIfLocked(name, "YouTube rules"); err != nil {
 		return err
-	}
-	if detail.Active && detail.Locked {
-		return newErr(model.ErrLocked,
-			"block '%s' is locked: its YouTube rules can't be turned off until it ends or is unlocked", name)
 	}
 	if err := s.db.RemoveYouTubeRules(name, clean); err != nil {
 		return err
@@ -476,6 +478,23 @@ func (s *Service) reapplyIfActive(name string) error {
 		return err
 	}
 	return s.reapply()
+}
+
+// refuseIfLocked refuses removing items from an active, locked block.
+// Otherwise the lock could be bypassed without the typing challenge: removing
+// the one site you want lifts its block at once, and removing everything
+// empties the block, which deactivates it. Adding stays allowed (it only
+// makes the block stronger).
+func (s *Service) refuseIfLocked(name, what string) error {
+	detail, err := s.db.GetBlock(name)
+	if err != nil {
+		return err
+	}
+	if detail.Active && detail.Locked {
+		return newErr(model.ErrLocked,
+			"block '%s' is locked: its %s can't be removed until it ends or is unlocked with 'open-turkey unlock'", name, what)
+	}
+	return nil
 }
 
 // afterRemoval: if the block is active and became empty, deactivate it (no

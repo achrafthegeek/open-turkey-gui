@@ -111,10 +111,11 @@ var blockAddSiteCmd = &cobra.Command{
 }
 
 // Usage: open-turkey block remove-site social facebook.com
-// Allowed even on locked blocks. An active block left empty is deactivated.
+// Refused while the block is active and locked. An active block left empty
+// is deactivated.
 var blockRemoveSiteCmd = &cobra.Command{
 	Use:   "remove-site [block] [domains...]",
-	Short: "Remove sites from a block",
+	Short: "Remove sites from a block (refused while the block is locked)",
 	Args:  cobra.MinimumNArgs(2),
 	RunE: withService(func(svc *core.Service, args []string) error {
 		if err := svc.RemoveSites(args[0], args[1:]); err != nil {
@@ -142,7 +143,7 @@ var blockAddAppCmd = &cobra.Command{
 // Usage: open-turkey block remove-app social discord
 var blockRemoveAppCmd = &cobra.Command{
 	Use:   "remove-app [block] [processes...]",
-	Short: "Remove apps from a block",
+	Short: "Remove apps from a block (refused while the block is locked)",
 	Args:  cobra.MinimumNArgs(2),
 	RunE: withService(func(svc *core.Service, args []string) error {
 		if err := svc.RemoveApps(args[0], args[1:]); err != nil {

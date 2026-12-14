@@ -39,6 +39,9 @@
   });
 
   const left = $derived(block?.expiresAt ? new Date(block.expiresAt).getTime() - ui.now : null);
+  // Active and locked: items can be added but not removed (the daemon refuses
+  // it too), so the lock can't be bypassed by emptying the block.
+  const lockedActive = $derived(!!block && block.active && block.locked);
   const empty = $derived(!!block && block.sites.length + block.apps.length + block.youtube.length === 0);
 
   // App blocking also matches the name as a substring of the command line,
@@ -129,6 +132,9 @@
     {:else if empty}
       <p class="hint dim">Add at least one website, app or YouTube rule, then start the block.</p>
     {/if}
+    {#if lockedActive}
+      <p class="hint dim">Locked: you can add to this block, but nothing can be removed until it ends or is unlocked.</p>
+    {/if}
 
     <div class="cols">
       <section class="card">
@@ -145,7 +151,9 @@
           {#each block.sites as s (s)}
             <li>
               <span class="item mono">{s}</span>
-              <button class="btn btn-ghost icon-btn" title="Remove" onclick={() => removeSite(s)}>✕</button>
+              {#if !lockedActive}
+                <button class="btn btn-ghost icon-btn" title="Remove" onclick={() => removeSite(s)}>✕</button>
+              {/if}
             </li>
           {:else}
             <li class="none faint">No websites</li>
@@ -171,7 +179,9 @@
           {#each block.apps as a (a)}
             <li>
               <span class="item mono">{a}</span>
-              <button class="btn btn-ghost icon-btn" title="Remove" onclick={() => removeApp(a)}>✕</button>
+              {#if !lockedActive}
+                <button class="btn btn-ghost icon-btn" title="Remove" onclick={() => removeApp(a)}>✕</button>
+              {/if}
             </li>
           {:else}
             <li class="none faint">No apps</li>

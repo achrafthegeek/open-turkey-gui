@@ -77,7 +77,7 @@ OPEN_TURKEY_SOCKET=$XDG_RUNTIME_DIR/ot-dev.sock ./open-turkey-gui
   uninstall) removes every trace. ALL YouTube page knowledge (selectors, page
   types) lives in `assets/`; test against live YouTube with the hidden
   `youtube-filter-dev` command (see README "Development"). Removing YouTube
-  rules is refused while the block is active and locked.
+  rules (like sites and apps) is refused while the block is active and locked.
 - **Daemon** (`internal/daemon/`): systemd service; every 5s calls
   `core.Enforce()` (expires timers, fires schedules, re-applies layers that
   were changed by hand) and serves the API.
@@ -85,7 +85,9 @@ OPEN_TURKEY_SOCKET=$XDG_RUNTIME_DIR/ot-dev.sock ./open-turkey-gui
   Versioned migrations via `PRAGMA user_version` in `migrate()`; newer dates are
   stored as UTC TEXT (`timeFormat`). Errors are classified with `ErrNotFound`/`ErrConflict`.
 - **Lock** (`internal/lock/`): typing challenge that guards deactivating a
-  block (`--lock`), adding friction against impulsive deactivation.
+  block (`--lock`), adding friction against impulsive deactivation. While a
+  block is active and locked, the core also refuses removing anything from it
+  (only adding), so it can't be emptied to get around the challenge.
 
 ## System installation
 

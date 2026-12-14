@@ -146,7 +146,7 @@ Blocking youtube.com outright is often too much: you need it for a tutorial or a
 | `search` | "For you", "People also watched", Mixes and Shorts mixed into search results |
 | `comments` | Comments |
 
-Rules belong to a block, like its websites and apps, and follow its timer, schedule and lock. While a block is **active and locked**, rules can be added but not removed.
+Rules belong to a block, like its websites and apps, and follow its timer, schedule and lock. Like websites and apps, they can be added but not removed while the block is **active and locked**.
 
 **How it works.** While an active block has YouTube rules, the daemon:
 
@@ -169,7 +169,7 @@ Limits:
 
 - **Block:** a set of sites and apps you want to block together.
 - **Active:** a block that is in effect right now, so the system is enforcing it.
-- **Lock:** a locked block can't be stopped normally. The only way to deactivate it early is **unlock**, which means completing a typing challenge. That deliberate friction is there to outlast an impulse.
+- **Lock:** a locked block can't be stopped normally, and nothing can be removed from it (adding is fine). The only way to deactivate it early is **unlock**, which means completing a typing challenge. That deliberate friction is there to outlast an impulse.
 - **Timer:** a block activated with a duration deactivates automatically when the time runs out, even if it is locked.
 - **Schedule:** a recurring window (days plus a start and end time) during which the daemon activates a block automatically.
 
@@ -224,7 +224,8 @@ open-turkey block remove-app  social-media discord
 open-turkey block remove social-media             # the block must be inactive
 ```
 
-- If the block is **active**, the layers are re-applied straight away. This includes locked blocks.
+- If the block is **active**, the layers are re-applied straight away.
+- While a block is **active and locked**, you can add to it but not remove anything (websites, apps or YouTube rules) until it ends or is unlocked. Otherwise emptying the block would get around the lock.
 - If removing an item leaves an active block empty, the block is deactivated.
 - App names must be at least 3 characters long. Names that would match essential processes (Open Turkey itself, the shell, the desktop session, `systemd`…) are rejected. The reason is that an app matches whenever its name appears anywhere in a process's command line.
 

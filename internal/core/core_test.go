@@ -162,7 +162,8 @@ func TestRemoveLastItemDeactivates(t *testing.T) {
 	svc, enf, _ := newTestService(t)
 	must(t, svc.CreateBlock("b"))
 	must(t, svc.AddSites("b", []string{"a.com"}))
-	must(t, svc.Start("b", model.StartRequest{Lock: true, LockChars: 5}))
+	// Unlocked: on a locked block, removals are refused (TestLockedBlockRefusesRemovals).
+	must(t, svc.Start("b", model.StartRequest{}))
 
 	wantCode(t, svc.RemoveSites("b", []string{"missing.com"}), model.ErrNotFound)
 	must(t, svc.RemoveSites("b", []string{"a.com"}))
@@ -442,4 +443,41 @@ func TestSpecYouTubeFullyBlocked(t *testing.T) {
 			t.Errorf("%v: got %v", tc.domains, got)
 		}
 	}
+}
+
+// A locked block must not be weakened by editing it: removing items would
+// otherwise lift blocks (or empty and deactivate the block) without the
+// typing challenge.
+func TestLockedBlockRefusesRemovals(t *testing.T) {
+	svc, enf, c := newTestService(t)
+	must(t, svc.CreateBlock("b"))
+	must(t, svc.AddSites("b", []string{"reddit.com", "x.com"}))
+	must(t, svc.AddApps("b", []string{"discord"}))
+	must(t, svc.AddYouTube("b", []string{"home"}))
+	must(t, svc.Start("b", model.StartRequest{Lock: true, LockChars: 10, DurationSec: 3600}))
+
+	wantCode(t, svc.RemoveSites("b", []string{"reddit.com"}), model.ErrLocked)
+	wantCode(t, svc.RemoveSites("b", []string{"reddit.com", "x.com"}), model.ErrLocked)
+	wantCode(t, svc.RemoveApps("b", []string{"discord"}), model.ErrLocked)
+	wantCode(t, svc.RemoveYouTube("b", []string{"home"}), model.ErrLocked)
+	if !reflect.DeepEqual(enf.domains, []string{"reddit.com", "x.com"}) {
+		t.Fatalf("domains = %v", enf.domains)
+	}
+	if b, _ := svc.GetBlock("b"); !b.Active || !b.Locked || len(b.Sites) != 2 || len(b.Apps) != 1 {
+		t.Fatalf("block changed: %+v", b)
+	}
+
+	// Adding is still allowed.
+	must(t, svc.AddSites("b", []string{"youtube.com"}))
+
+	// Once the timer runs out, the block can be edited again.
+	c.t = c.t.Add(2 * time.Hour)
+	if _, err := svc.Enforce(); err != nil {
+		t.Fatal(err)
+	}
+	must(t, svc.RemoveSites("b", []string{"reddit.com"}))
+
+	// An active but unlocked block can be edited too.
+	must(t, svc.Start("b", model.StartRequest{}))
+	must(t, svc.RemoveApps("b", []string{"discord"}))
 }
