@@ -99,7 +99,8 @@ Closing the window keeps Open Turkey running in the tray. **The daemon does all 
 
 ## Using the desktop app
 
-- **Dashboard:** shows every block with its status (inactive, active or locked) and a live countdown for timed blocks.
+- **Dashboard:** every session running right now (regular blocks and the YouTube blocker), locked ones first, each with a live countdown (or "until unlocked"), the websites, apps and YouTube rules it blocks, and **Unlock…**/**Stop**. Totals at the top, and the next scheduled sessions of the week below.
+- **Blocks:** every block with its status (inactive, active or locked) and a live countdown for timed blocks.
 - **Block editor:**
   - add or remove websites and apps;
   - **Browse…** lists installed applications (`.desktop` entries, including Flatpak and Snap) and processes that are running right now;

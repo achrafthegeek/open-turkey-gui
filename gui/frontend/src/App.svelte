@@ -3,6 +3,7 @@
   import { ui, toasts, dismiss, init, refresh } from "./lib/state.svelte";
   import { api } from "./lib/api";
   import Dashboard from "./components/Dashboard.svelte";
+  import Blocks from "./components/Blocks.svelte";
   import BlockDetail from "./components/BlockDetail.svelte";
   import Schedules from "./components/Schedules.svelte";
   import YouTube from "./components/YouTube.svelte";
@@ -27,6 +28,14 @@
     </div>
 
     <nav>
+      <button class:on={ui.view === "dashboard"} onclick={() => (ui.view = "dashboard")}>
+        <span class="ico">◉</span> Dashboard
+        {#if activeCount}
+          <span class="count {lockedCount ? 'locked' : 'live'}" title="{activeCount} running{lockedCount ? `, ${lockedCount} locked` : ''}">
+            {activeCount}
+          </span>
+        {/if}
+      </button>
       <button class:on={ui.view === "blocks"} onclick={() => { ui.view = "blocks"; ui.block = null; }}>
         <span class="ico">▦</span> Blocks
         {#if ui.status}<span class="count">{ui.status.blocks.filter((b) => !isBuiltin(b.name)).length}</span>{/if}
@@ -67,6 +76,8 @@
 
     {#if !ui.loaded}
       <div class="loading faint">Connecting to the service…</div>
+    {:else if ui.view === "dashboard"}
+      <Dashboard />
     {:else if ui.view === "schedules"}
       <Schedules />
     {:else if ui.view === "youtube"}
@@ -74,7 +85,7 @@
     {:else if ui.block}
       {#key ui.block}<BlockDetail name={ui.block} />{/key}
     {:else}
-      <Dashboard />
+      <Blocks />
     {/if}
   </main>
 </div>
@@ -167,6 +178,10 @@
   }
   .count.live {
     color: var(--ok);
+    font-weight: 600;
+  }
+  .count.locked {
+    color: var(--danger);
     font-weight: 600;
   }
   .summary {
