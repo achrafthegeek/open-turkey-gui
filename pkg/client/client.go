@@ -208,6 +208,22 @@ func (c *Client) Unlock(ctx context.Context, name, challengeID, input string) (m
 	return res, err
 }
 
+// NewScheduleChallenge asks the daemon for the typing challenge that removes
+// a locked schedule.
+func (c *Client) NewScheduleChallenge(ctx context.Context, id int64) (model.Challenge, error) {
+	var ch model.Challenge
+	err := c.do(ctx, http.MethodPost, fmt.Sprintf("/v1/schedules/%d/unlock/challenge", id), nil, &ch)
+	return ch, err
+}
+
+// UnlockSchedule submits the typed text; on success the schedule is removed.
+func (c *Client) UnlockSchedule(ctx context.Context, id int64, challengeID, input string) (model.UnlockResult, error) {
+	var res model.UnlockResult
+	err := c.do(ctx, http.MethodPost, fmt.Sprintf("/v1/schedules/%d/unlock", id),
+		model.UnlockRequest{ID: challengeID, Input: input}, &res)
+	return res, err
+}
+
 // Schedules lists the schedules.
 func (c *Client) Schedules(ctx context.Context) ([]model.Schedule, error) {
 	var out []model.Schedule

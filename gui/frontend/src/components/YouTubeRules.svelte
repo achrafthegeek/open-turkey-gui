@@ -10,7 +10,12 @@
   let { block, onchange }: { block: Block; onchange: () => void } = $props();
 
   let busy = $state(false);
-  const lockedActive = $derived(block.active && block.locked);
+  // Removing is refused while the block is active and locked, or while it has
+  // a locked schedule.
+  const lockedActive = $derived((block.active && block.locked) || !!block.scheduleLocked);
+  const lockReason = $derived(
+    block.active && block.locked ? "Locked until the block ends or is unlocked" : "Locked by a locked schedule",
+  );
   const missing = $derived(allYouTubeRules.filter((k) => !block.youtube.includes(k)));
   const fullyBlocked = $derived(
     block.sites.some((s) => s.replace(/^www\./, "") === "youtube.com"),
@@ -52,7 +57,7 @@
             class="switch"
             checked={on}
             disabled={busy || (on && lockedActive)}
-            title={on && lockedActive ? "Locked until the block ends or is unlocked" : ""}
+            title={on && lockedActive ? lockReason : ""}
             onchange={(e) => set(r.key, e.currentTarget.checked)}
           />
         </label>

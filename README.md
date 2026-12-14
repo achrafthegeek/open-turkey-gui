@@ -12,6 +12,7 @@ This fork adds:
 - a **YouTube filter** that hides the home feed, Shorts, suggestions, autoplay, comments and the other algorithmic feeds, in every browser and without an extension;
 - a stand-alone **YouTube blocker** with its own lock and schedules: lock it with no time limit and only typing the unlock challenge turns it off;
 - **locked blocks can't be emptied**: while a block is locked you can add to it, but not remove anything;
+- **locked schedules**: removing one takes the typing challenge, and its block can't be emptied or deleted in the meantime;
 - a local API that lets the daemon and the GUI talk to each other;
 - an English translation of the whole codebase.
 
@@ -179,7 +180,7 @@ Limits:
 - **Active:** a block that is in effect right now, so the system is enforcing it.
 - **Lock:** a locked block can't be stopped normally, and nothing can be removed from it (adding is fine). The only way to deactivate it early is **unlock**, which means completing a typing challenge. That deliberate friction is there to outlast an impulse.
 - **Timer:** a block activated with a duration deactivates automatically when the time runs out, even if it is locked.
-- **Schedule:** a recurring window (days plus a start and end time) during which the daemon activates a block automatically.
+- **Schedule:** a recurring window (days plus a start and end time) during which the daemon activates a block automatically. A **locked schedule** starts its sessions locked and is itself locked: removing it takes the typing challenge, and until it's removed nothing can be taken out of its block and the block can't be deleted.
 
 ## Command line
 
@@ -270,13 +271,14 @@ A block with only YouTube rules can be started like any other.
 open-turkey block schedule add work --days mon-fri --from 09:00 --to 17:00
 open-turkey block schedule add games --days fri,sat --from 22:00 --to 06:00 --lock   # overnight
 open-turkey block schedule list
-open-turkey block schedule remove 2
+open-turkey block schedule remove 2        # a locked schedule asks for the typing challenge
 ```
 
 - `--days` accepts `mon-fri`, `mon,wed,fri`, `weekdays`, `weekend` or `all`.
 - If `--to` is earlier than `--from`, the window ends the next day. A window belongs to the day it starts on.
 - When the window starts, the block is activated until the window ends. If the block is already active with an earlier end time, its end time is extended instead.
 - Each window fires only once. If you unlock or stop the block in the middle of a window, it isn't reactivated until the next window.
+- A schedule added with `--lock` is locked: removing it takes the typing challenge (the same length as its lock), and until then nothing can be removed from its block and the block can't be deleted. Adding is always allowed.
 
 ## Service and logs
 
@@ -328,7 +330,7 @@ Uninstalling is **refused while any block is active (locked or not) or any sched
 ```bash
 open-turkey stop <block>               # or: open-turkey unlock <block> if it's locked
 open-turkey block schedule list
-open-turkey block schedule remove <id>
+open-turkey block schedule remove <id>  # locked schedules take the typing challenge
 ```
 
 ## Credits

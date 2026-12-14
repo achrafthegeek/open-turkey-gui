@@ -870,6 +870,40 @@ func (d *DB) ListSchedules() ([]Schedule, error) {
 	return out, nil
 }
 
+// GetSchedule returns one schedule by ID.
+func (d *DB) GetSchedule(id int64) (Schedule, error) {
+	var s Schedule
+	err := d.conn.QueryRow(`
+		SELECT s.id, b.name, s.days, s.start_min, s.end_min, s.locked, s.lock_chars,
+		       COALESCE(s.last_fired, '')
+		FROM schedules s
+		JOIN blocks b ON b.id = s.block_id
+		WHERE s.id = ?
+	`, id).Scan(&s.ID, &s.BlockName, &s.Days, &s.StartMin, &s.EndMin,
+		&s.Locked, &s.LockChars, &s.LastFired)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Schedule{}, notFoundf("schedule %d not found", id)
+	}
+	if err != nil {
+		return Schedule{}, fmt.Errorf("failed to read schedule %d: %w", id, err)
+	}
+	return s, nil
+}
+
+// HasLockedSchedule reports whether the block has at least one locked schedule.
+func (d *DB) HasLockedSchedule(name string) (bool, error) {
+	var n int
+	err := d.conn.QueryRow(`
+		SELECT COUNT(*) FROM schedules s
+		JOIN blocks b ON b.id = s.block_id
+		WHERE b.name = ? AND s.locked
+	`, name).Scan(&n)
+	if err != nil {
+		return false, fmt.Errorf("failed to read schedules of block '%s': %w", name, err)
+	}
+	return n > 0, nil
+}
+
 // DeleteSchedule removes a schedule by ID.
 func (d *DB) DeleteSchedule(id int64) error {
 	res, err := d.conn.Exec("DELETE FROM schedules WHERE id = ?", id)

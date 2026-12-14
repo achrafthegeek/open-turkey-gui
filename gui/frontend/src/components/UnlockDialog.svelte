@@ -5,10 +5,21 @@
   import { api } from "../lib/api";
   import { ui, refresh, showError, toast } from "../lib/state.svelte";
   import { toUiError } from "../lib/errors";
-  import { formatRemaining } from "../lib/format";
-  import type { Challenge, UnlockResult } from "../lib/types";
+  import { formatClock, formatDays, formatRemaining } from "../lib/format";
+  import type { Challenge, Schedule, UnlockResult } from "../lib/types";
 
-  let { name, onclose }: { name: string; onclose: () => void } = $props();
+  // Either a locked block (name) to unlock and stop, or a locked schedule to remove.
+  let { name = "", schedule = null, onclose }: { name?: string; schedule?: Schedule | null; onclose: () => void } =
+    $props();
+
+  const title = $derived(
+    schedule ? `Remove locked schedule for “${displayName(schedule.block)}”` : `Unlock “${displayName(name)}”`,
+  );
+  const subtitle = $derived(
+    schedule
+      ? `${formatDays(schedule.days)}, ${formatClock(schedule.startMin)}–${formatClock(schedule.endMin)}. Type the text below exactly to remove it. Do you really want to?`
+      : "Type the text below exactly. Take a breath — do you really need this now?",
+  );
 
   let challenge = $state<Challenge | null>(null);
   let input = $state("");
@@ -21,7 +32,7 @@
 
   async function load() {
     try {
-      challenge = await api.newChallenge(name);
+      challenge = schedule ? await api.newScheduleChallenge(schedule.id) : await api.newChallenge(name);
       input = "";
       queueMicrotask(() => textarea?.focus());
     } catch (e) {
@@ -104,10 +115,13 @@
     if (!challenge || busy || !input) return;
     busy = true;
     try {
-      const res = await api.unlock(name, challenge.id, input);
+      const res = schedule
+        ? await api.unlockSchedule(schedule.id, challenge.id, input)
+        : await api.unlock(name, challenge.id, input);
       attempts++;
       if (res.ok) {
-        toast(`Unlocked and stopped “${displayName(name)}”`);
+        toast(schedule ? "Locked schedule removed" : `Unlocked and stopped “${displayName(name)}”`);
+        if (schedule) ui.scheduleRev++;
         refresh();
         onclose();
         return;
@@ -129,7 +143,7 @@
   }
 </script>
 
-<Modal title={`Unlock “${displayName(name)}”`} subtitle="Type the text below exactly. Take a breath — do you really need this now?" width={640} {onclose}>
+<Modal {title} {subtitle} width={640} {onclose}>
   {#if failure}
     <div class="fail">
       {#if failure.position}
@@ -172,7 +186,9 @@
 
   {#snippet footer()}
     <button class="btn btn-ghost" onclick={onclose}>Keep blocking</button>
-    <button class="btn btn-danger" disabled={!challenge || busy || input.length === 0} onclick={submit}>Unlock</button>
+    <button class="btn btn-danger" disabled={!challenge || busy || input.length === 0} onclick={submit}>
+      {schedule ? "Remove schedule" : "Unlock"}
+    </button>
   {/snippet}
 </Modal>
 

@@ -27,6 +27,9 @@ export const api = {
   schedules: () => call<Schedule[] | null>("Schedules").then((s) => s ?? []),
   createSchedule: (s: Omit<Schedule, "id">) => call<Schedule>("CreateSchedule", { id: 0, ...s }),
   deleteSchedule: (id: number) => call<void>("DeleteSchedule", id),
+  newScheduleChallenge: (id: number) => call<Challenge>("NewScheduleChallenge", id),
+  unlockSchedule: (id: number, challengeId: string, input: string) =>
+    call<UnlockResult>("UnlockSchedule", id, challengeId, input),
   runningApps: () => call<App[] | null>("RunningApps").then((a) => a ?? []),
   installedApps: () => call<App[] | null>("InstalledApps").then((a) => a ?? []),
   quit: () => call<void>("Quit"),

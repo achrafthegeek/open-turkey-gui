@@ -1,6 +1,6 @@
 import { api, onEvent } from "./api";
 import { toUiError } from "./errors";
-import type { Status, StatusEvent } from "./types";
+import type { Schedule, Status, StatusEvent } from "./types";
 import { isBuiltin } from "./youtube";
 
 // Global UI state.
@@ -14,6 +14,11 @@ export const ui = $state({
   block: null as string | null, // block open in the editor
   startDialog: null as string | null,
   unlockDialog: null as string | null,
+  // Locked schedule being removed through the typing challenge.
+  scheduleUnlock: null as Schedule | null,
+  // Bumped whenever schedules change, so every view that shows them (or
+  // depends on them, like a block's "locked schedule" state) reloads.
+  scheduleRev: 0,
 });
 
 export interface Toast {

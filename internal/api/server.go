@@ -186,15 +186,52 @@ func (s *Server) Handler() http.Handler {
 		}
 		respondNoContent(w, s.svc.DeleteSchedule(id))
 	})
+	// A locked schedule is removed by completing a typing challenge.
+	mux.HandleFunc("POST /v1/schedules/{id}/unlock/challenge", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := scheduleID(w, r)
+		if !ok {
+			return
+		}
+		s.issueChallenge(w, scheduleKey(id), func() (string, error) { return s.svc.NewScheduleChallenge(id) })
+	})
+	mux.HandleFunc("POST /v1/schedules/{id}/unlock", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := scheduleID(w, r)
+		if !ok {
+			return
+		}
+		s.checkChallenge(w, r, scheduleKey(id), func(text, input string) (model.UnlockResult, error) {
+			return s.svc.UnlockSchedule(id, text, input)
+		})
+	})
 
 	return logMutations(mux)
+}
+
+func scheduleID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, model.APIError{Code: model.ErrInvalid, Message: "invalid ID"})
+		return 0, false
+	}
+	return id, true
+}
+
+// scheduleKey is the challenges map key of a schedule. Names starting with ':'
+// are reserved, so it can't clash with a block's.
+func scheduleKey(id int64) string {
+	return ":schedule/" + strconv.FormatInt(id, 10)
 }
 
 // handleChallenge generates a challenge for the block and keeps it in memory.
 // A new request replaces the previous challenge for the same block.
 func (s *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	text, err := s.svc.NewChallenge(name)
+	s.issueChallenge(w, name, func() (string, error) { return s.svc.NewChallenge(name) })
+}
+
+// issueChallenge generates a challenge and keeps it in memory under key.
+func (s *Server) issueChallenge(w http.ResponseWriter, key string, gen func() (string, error)) {
+	text, err := gen()
 	if err != nil {
 		writeError(w, err)
 		return
@@ -208,7 +245,7 @@ func (s *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	s.gcLocked()
-	s.challenges[name] = pending{id: id, text: text, expires: exp}
+	s.challenges[key] = pending{id: id, text: text, expires: exp}
 	s.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, model.Challenge{ID: id, Text: text, Length: len(text), ExpiresAt: exp})
@@ -218,16 +255,25 @@ func (s *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 // The challenge is consumed on any attempt (single use), as in the CLI.
 func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	s.checkChallenge(w, r, name, func(text, input string) (model.UnlockResult, error) {
+		return s.svc.Unlock(name, text, input)
+	})
+}
+
+// checkChallenge consumes the challenge stored under key and passes it, with
+// the typed text, to verify.
+func (s *Server) checkChallenge(w http.ResponseWriter, r *http.Request, key string,
+	verify func(text, input string) (model.UnlockResult, error)) {
 	var req model.UnlockRequest
 	if !decode(w, r, &req) {
 		return
 	}
 
 	s.mu.Lock()
-	p, ok := s.challenges[name]
+	p, ok := s.challenges[key]
 	valid := ok && p.id == req.ID && s.now().Before(p.expires)
 	if ok && p.id == req.ID {
-		delete(s.challenges, name)
+		delete(s.challenges, key)
 	}
 	s.mu.Unlock()
 
@@ -239,7 +285,7 @@ func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.svc.Unlock(name, p.text, req.Input)
+	res, err := verify(p.text, req.Input)
 	respond(w, res, err)
 }
 

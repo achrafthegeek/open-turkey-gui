@@ -68,12 +68,68 @@ func (s *Service) CreateSchedule(sc model.Schedule) (int64, error) {
 	})
 }
 
-// DeleteSchedule removes a schedule. It does not deactivate the block if the
-// window is in progress — the block stays on until its already-set expiry.
+// DeleteSchedule removes an unlocked schedule. It does not deactivate the
+// block if the window is in progress — the block stays on until its
+// already-set expiry. A locked schedule is refused: removing it takes the
+// typing challenge (NewScheduleChallenge + UnlockSchedule).
 func (s *Service) DeleteSchedule(id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	sc, err := s.db.GetSchedule(id)
+	if err != nil {
+		return err
+	}
+	if sc.Locked {
+		return newErr(model.ErrLocked,
+			"schedule %d is locked: removing it takes the typing challenge ('open-turkey block schedule remove %d' asks for it)", id, id)
+	}
 	return s.db.DeleteSchedule(id)
+}
+
+// NewScheduleChallenge generates the typing challenge required to remove a
+// locked schedule. Its length is the schedule's lock length.
+func (s *Service) NewScheduleChallenge(id int64) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	sc, err := s.lockedSchedule(id)
+	if err != nil {
+		return "", err
+	}
+	return lock.GenerateChallenge(sc.LockChars)
+}
+
+// UnlockSchedule checks the typed text against the challenge and, if it
+// matches, removes the locked schedule. A result with OK=false is not an
+// error: the schedule stays.
+func (s *Service) UnlockSchedule(id int64, challenge, input string) (model.UnlockResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	sc, err := s.lockedSchedule(id)
+	if err != nil {
+		return model.UnlockResult{}, err
+	}
+	if len(challenge) != sc.LockChars {
+		return model.UnlockResult{}, newErr(model.ErrChallengeFailed, "invalid challenge for schedule %d", id)
+	}
+	res := lock.Verify(challenge, input)
+	if !res.OK {
+		return res, nil
+	}
+	return res, s.db.DeleteSchedule(id)
+}
+
+func (s *Service) lockedSchedule(id int64) (db.Schedule, error) {
+	sc, err := s.db.GetSchedule(id)
+	if err != nil {
+		return db.Schedule{}, err
+	}
+	if !sc.Locked {
+		return db.Schedule{}, newErr(model.ErrNotLocked, "schedule %d is not locked: remove it normally", id)
+	}
+	return sc, nil
 }
 
 // ============================================================================

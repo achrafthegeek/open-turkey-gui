@@ -236,6 +236,22 @@ func (g *GUI) DeleteSchedule(id int64) error {
 	return g.after(g.c.DeleteSchedule(ctx, id))
 }
 
+// NewScheduleChallenge requests the typing challenge that removes a locked schedule.
+func (g *GUI) NewScheduleChallenge(id int64) (model.Challenge, error) {
+	ctx, cancel := g.ctx()
+	defer cancel()
+	return g.c.NewScheduleChallenge(ctx, id)
+}
+
+// UnlockSchedule submits the typed text; on success the schedule is removed.
+func (g *GUI) UnlockSchedule(id int64, challengeID, input string) (model.UnlockResult, error) {
+	ctx, cancel := g.ctx()
+	defer cancel()
+	res, err := g.c.UnlockSchedule(ctx, id, challengeID, input)
+	g.pokeRefresh()
+	return res, err
+}
+
 // RunningApps lists the user's processes (for the app picker).
 func (g *GUI) RunningApps() ([]apps.App, error) {
 	return apps.Running()

@@ -96,6 +96,9 @@
 {#if ui.unlockDialog}
   <UnlockDialog name={ui.unlockDialog} onclose={() => (ui.unlockDialog = null)} />
 {/if}
+{#if ui.scheduleUnlock}
+  <UnlockDialog schedule={ui.scheduleUnlock} onclose={() => (ui.scheduleUnlock = null)} />
+{/if}
 
 <div class="toasts">
   {#each toasts as t (t.id)}

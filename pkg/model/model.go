@@ -29,6 +29,10 @@ type Block struct {
 	Apps  []string `json:"apps"`
 	// YouTube lists the YouTube parts the block hides while active.
 	YouTube []string `json:"youtube"`
+	// ScheduleLocked: the block has a locked schedule, so nothing can be
+	// removed from it (and it can't be deleted) until that schedule is
+	// removed, which takes the typing challenge.
+	ScheduleLocked bool `json:"scheduleLocked,omitempty"`
 }
 
 // Status is a snapshot of all blocks.

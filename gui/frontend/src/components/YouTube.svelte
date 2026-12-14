@@ -14,7 +14,7 @@
     (ui.status?.blocks ?? []).filter((b) => !isBuiltin(b.name) && b.youtubeCount > 0),
   );
   const sig = $derived(
-    summary ? `${summary.youtubeCount}|${summary.active}|${summary.locked}|${summary.expiresAt}` : "",
+    summary ? `${summary.youtubeCount}|${summary.active}|${summary.locked}|${summary.expiresAt}|${ui.scheduleRev}` : "",
   );
 
   let block = $state<Block | null>(null);

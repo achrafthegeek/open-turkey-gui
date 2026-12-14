@@ -178,10 +178,32 @@ func TestSchedulesOverSocket(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].LockChars != 300 {
 		t.Fatalf("list = %+v, %v", list, err)
 	}
-	if err := c.DeleteSchedule(ctx, sc.ID); err != nil {
-		t.Fatal(err)
+	// A locked schedule is only removed through the typing challenge.
+	wantCode(t, c.DeleteSchedule(ctx, sc.ID), model.ErrLocked)
+	wantCode(t, c.RemoveBlock(ctx, "work"), model.ErrLocked)
+	if _, err := c.UnlockSchedule(ctx, sc.ID, "bogus", "x"); err == nil {
+		t.Fatal("unlock without a challenge accepted")
+	}
+	ch, err := c.NewScheduleChallenge(ctx, sc.ID)
+	if err != nil || ch.Length != 300 {
+		t.Fatalf("challenge = %+v, %v", ch, err)
+	}
+	if res, err := c.UnlockSchedule(ctx, sc.ID, ch.ID, "wrong"); err != nil || res.OK {
+		t.Fatalf("wrong input: %+v, %v", res, err)
+	}
+	ch, _ = c.NewScheduleChallenge(ctx, sc.ID)
+	if res, err := c.UnlockSchedule(ctx, sc.ID, ch.ID, ch.Text); err != nil || !res.OK {
+		t.Fatalf("right input: %+v, %v", res, err)
 	}
 	wantCode(t, c.DeleteSchedule(ctx, sc.ID), model.ErrNotFound)
+
+	free, err := c.CreateSchedule(ctx, model.Schedule{Block: "work", Days: model.Weekdays, StartMin: 540, EndMin: 1020})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteSchedule(ctx, free.ID); err != nil {
+		t.Fatal(err)
+	}
 	list, _ = c.Schedules(ctx)
 	if len(list) != 0 {
 		t.Fatalf("list = %+v", list)

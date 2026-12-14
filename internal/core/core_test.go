@@ -265,7 +265,12 @@ func TestScheduleActivatesOncePerWindow(t *testing.T) {
 	if len(scs) != 1 || scs[0].ID != id || scs[0].Days != model.Weekdays {
 		t.Fatalf("schedules = %+v", scs)
 	}
-	must(t, svc.DeleteSchedule(id))
+	wantCode(t, svc.DeleteSchedule(id), model.ErrLocked)
+	ch, err2 := svc.NewScheduleChallenge(id)
+	must(t, err2)
+	if res, err := svc.UnlockSchedule(id, ch, ch); err != nil || !res.OK {
+		t.Fatalf("unlock schedule = %+v, %v", res, err)
+	}
 	wantCode(t, svc.DeleteSchedule(id), model.ErrNotFound)
 }
 
@@ -540,4 +545,60 @@ func TestScheduleStartsYouTubeOnlyBlock(t *testing.T) {
 	if b, _ := svc.GetBlock(model.YouTubeBlock); b.Active {
 		t.Fatal("the block should end with the window")
 	}
+}
+
+func TestLockedSchedule(t *testing.T) {
+	svc, _, _ := newTestService(t)
+	must(t, svc.CreateBlock("b"))
+	must(t, svc.AddSites("b", []string{"reddit.com", "x.com"}))
+	must(t, svc.AddYouTube("b", []string{"home"}))
+	free, err := svc.CreateSchedule(model.Schedule{Block: "b", Days: model.Saturday, StartMin: 60, EndMin: 120})
+	must(t, err)
+	locked, err := svc.CreateSchedule(model.Schedule{Block: "b", Days: model.Sunday, StartMin: 60, EndMin: 120,
+		Locked: true, LockChars: 12})
+	must(t, err)
+
+	// The block can't be emptied or deleted while it has a locked schedule.
+	wantCode(t, svc.RemoveSites("b", []string{"reddit.com"}), model.ErrLocked)
+	wantCode(t, svc.RemoveYouTube("b", []string{"home"}), model.ErrLocked)
+	wantCode(t, svc.RemoveBlock("b"), model.ErrLocked)
+	must(t, svc.AddSites("b", []string{"youtube.com"}))
+	if b, _ := svc.GetBlock("b"); !b.ScheduleLocked {
+		t.Fatal("GetBlock doesn't report the locked schedule")
+	}
+
+	// An unlocked schedule is removed normally; a locked one only by challenge.
+	must(t, svc.DeleteSchedule(free))
+	wantCode(t, svc.DeleteSchedule(locked), model.ErrLocked)
+	_, err = svc.NewScheduleChallenge(free)
+	wantCode(t, err, model.ErrNotFound)
+
+	ch, err := svc.NewScheduleChallenge(locked)
+	must(t, err)
+	if len(ch) != 12 {
+		t.Fatalf("challenge length = %d", len(ch))
+	}
+	if _, err := svc.UnlockSchedule(locked, "short", "short"); err == nil {
+		t.Fatal("a challenge of the wrong length was accepted")
+	}
+	res, err := svc.UnlockSchedule(locked, ch, "wrong")
+	must(t, err)
+	if res.OK {
+		t.Fatal("wrong input accepted")
+	}
+	if list, _ := svc.ListSchedules(); len(list) != 1 {
+		t.Fatalf("schedule removed by a failed attempt: %+v", list)
+	}
+	res, err = svc.UnlockSchedule(locked, ch, ch)
+	must(t, err)
+	if !res.OK {
+		t.Fatalf("right input refused: %+v", res)
+	}
+	if list, _ := svc.ListSchedules(); len(list) != 0 {
+		t.Fatalf("schedules left: %+v", list)
+	}
+
+	// With the locked schedule gone, the block can be edited again.
+	must(t, svc.RemoveSites("b", []string{"reddit.com"}))
+	must(t, svc.RemoveBlock("b"))
 }

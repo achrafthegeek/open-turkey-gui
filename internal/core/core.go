@@ -91,6 +91,10 @@ func (s *Service) getBlock(name string) (model.Block, error) {
 	if err != nil {
 		return model.Block{}, err
 	}
+	scheduleLocked, err := s.db.HasLockedSchedule(name)
+	if err != nil {
+		return model.Block{}, err
+	}
 	return model.Block{
 		BlockSummary: model.BlockSummary{
 			Name:         d.Name,
@@ -103,9 +107,10 @@ func (s *Service) getBlock(name string) (model.Block, error) {
 			ExpiresAt:    d.ExpiresAt,
 			CreatedAt:    d.CreatedAt,
 		},
-		Sites:   nonNil(d.Sites),
-		Apps:    nonNil(d.Apps),
-		YouTube: nonNil(d.YouTube),
+		Sites:          nonNil(d.Sites),
+		Apps:           nonNil(d.Apps),
+		YouTube:        nonNil(d.YouTube),
+		ScheduleLocked: scheduleLocked,
 	}, nil
 }
 
@@ -142,6 +147,9 @@ func (s *Service) RemoveBlock(name string) error {
 	if active {
 		return newErr(model.ErrBlockActive,
 			"cannot remove block '%s' because it is active. Stop it first", name)
+	}
+	if err := s.refuseIfScheduleLocked(name, "block"); err != nil {
+		return err
 	}
 	return s.db.RemoveBlock(name)
 }
@@ -516,7 +524,26 @@ func (s *Service) refuseIfLocked(name, what string) error {
 		return newErr(model.ErrLocked,
 			"block '%s' is locked: its %s can't be removed until it ends or is unlocked with '%s'", model.DisplayName(name), what, unlockCommand(name))
 	}
-	return nil
+	return s.refuseIfScheduleLocked(name, what)
+}
+
+// refuseIfScheduleLocked refuses removing anything from a block (or the block
+// itself) while it has a locked schedule. Otherwise the schedule could be
+// emptied of meaning before its window starts, without the typing challenge.
+func (s *Service) refuseIfScheduleLocked(name, what string) error {
+	locked, err := s.db.HasLockedSchedule(name)
+	if err != nil {
+		return err
+	}
+	if !locked {
+		return nil
+	}
+	if what == "block" {
+		return newErr(model.ErrLocked,
+			"block '%s' has a locked schedule: remove that schedule first (it takes the typing challenge)", model.DisplayName(name))
+	}
+	return newErr(model.ErrLocked,
+		"block '%s' has a locked schedule: its %s can't be removed until that schedule is removed (it takes the typing challenge)", model.DisplayName(name), what)
 }
 
 // unlockCommand is the CLI command that unlocks the given block.

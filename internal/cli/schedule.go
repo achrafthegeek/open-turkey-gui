@@ -2,6 +2,8 @@ package cli
 
 import (
 	"fmt"
+	"os"
+	"slices"
 	"strconv"
 
 	"github.com/achrafthegeek/open-turkey-gui/internal/core"
@@ -94,17 +96,46 @@ var scheduleListCmd = &cobra.Command{
 
 var scheduleRemoveCmd = &cobra.Command{
 	Use:   "remove [id]",
-	Short: "Remove a schedule",
+	Short: "Remove a schedule (a locked one takes the typing challenge)",
 	Args:  cobra.ExactArgs(1),
 	RunE: withService(func(svc *core.Service, args []string) error {
 		id, err := strconv.ParseInt(args[0], 10, 64)
 		if err != nil {
 			return fmt.Errorf("invalid ID '%s'", args[0])
 		}
-		if err := svc.DeleteSchedule(id); err != nil {
+		list, err := svc.ListSchedules()
+		if err != nil {
 			return err
 		}
-		fmt.Printf("Schedule %d removed.\n", id)
+		i := slices.IndexFunc(list, func(s model.Schedule) bool { return s.ID == id })
+		if i < 0 || !list[i].Locked {
+			if err := svc.DeleteSchedule(id); err != nil {
+				return err
+			}
+			fmt.Printf("Schedule %d removed.\n", id)
+			return nil
+		}
+
+		fmt.Printf("Schedule %d is locked. Type the text below to remove it.\n", id)
+		challenge, err := svc.NewScheduleChallenge(id)
+		if err != nil {
+			return err
+		}
+		input, err := promptChallenge(challenge)
+		if err != nil {
+			return fmt.Errorf("running the challenge: %w", err)
+		}
+		res, err := svc.UnlockSchedule(id, challenge, input)
+		if err != nil {
+			return err
+		}
+		if !res.OK {
+			printUnlockFailure(res)
+			fmt.Println("Challenge failed. The schedule stays.")
+			os.Exit(1)
+		}
+		fmt.Println()
+		fmt.Printf("Challenge completed. Schedule %d removed.\n", id)
 		return nil
 	}),
 }

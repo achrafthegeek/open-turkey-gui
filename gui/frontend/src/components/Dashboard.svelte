@@ -36,6 +36,7 @@
 
   $effect(() => {
     void activeKey;
+    void ui.scheduleRev;
     load();
   });
 

@@ -16,6 +16,9 @@ export interface Block extends BlockSummary {
   sites: string[];
   apps: string[];
   youtube: string[];
+  // The block has a locked schedule: nothing can be removed from it, and it
+  // can't be deleted, until that schedule is removed (typing challenge).
+  scheduleLocked?: boolean;
 }
 
 // The YouTube filter running in the daemon (pkg/model.FilterStatus).

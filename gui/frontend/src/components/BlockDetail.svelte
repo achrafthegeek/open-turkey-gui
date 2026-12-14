@@ -20,7 +20,7 @@
   const summary = $derived(ui.status?.blocks.find((b) => b.name === name));
   const sig = $derived(
     summary
-      ? `${summary.siteCount}|${summary.appCount}|${summary.youtubeCount}|${summary.active}|${summary.locked}|${summary.expiresAt}`
+      ? `${summary.siteCount}|${summary.appCount}|${summary.youtubeCount}|${summary.active}|${summary.locked}|${summary.expiresAt}|${ui.scheduleRev}`
       : "",
   );
 
@@ -41,7 +41,9 @@
   const left = $derived(block?.expiresAt ? new Date(block.expiresAt).getTime() - ui.now : null);
   // Active and locked: items can be added but not removed (the daemon refuses
   // it too), so the lock can't be bypassed by emptying the block.
-  const lockedActive = $derived(!!block && block.active && block.locked);
+  // A locked schedule freezes removals the same way, so the block can't be
+  // emptied before the window starts.
+  const lockedActive = $derived(!!block && ((block.active && block.locked) || !!block.scheduleLocked));
   const empty = $derived(!!block && block.sites.length + block.apps.length + block.youtube.length === 0);
 
   // App blocking also matches the name as a substring of the command line,
@@ -105,7 +107,9 @@
       <div class="actions">
         {#if !block.active}
           <button class="btn btn-primary" disabled={empty} onclick={() => (ui.startDialog = name)}>Start…</button>
-          {#if confirmDelete}
+          {#if block.scheduleLocked}
+            <button class="btn btn-ghost" disabled title="This block has a locked schedule: remove that schedule first">Delete block</button>
+          {:else if confirmDelete}
             <span class="dim">Delete this block?</span>
             <button class="btn btn-danger" onclick={del}>Delete</button>
             <button class="btn btn-ghost" onclick={() => (confirmDelete = false)}>Cancel</button>
@@ -132,8 +136,14 @@
     {:else if empty}
       <p class="hint dim">Add at least one website, app or YouTube rule, then start the block.</p>
     {/if}
-    {#if lockedActive}
+    {#if block.active && block.locked}
       <p class="hint dim">Locked: you can add to this block, but nothing can be removed until it ends or is unlocked.</p>
+    {:else if block.scheduleLocked}
+      <p class="hint dim">
+        This block has a locked schedule: you can add to it, but nothing can be removed (and it can't be deleted)
+        until that schedule is removed, which takes the typing challenge.
+        <button class="btn btn-ghost btn-sm" onclick={() => (ui.view = "schedules")}>Schedules</button>
+      </p>
     {/if}
 
     <div class="cols">

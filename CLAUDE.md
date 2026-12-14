@@ -93,6 +93,10 @@ OPEN_TURKEY_SOCKET=$XDG_RUNTIME_DIR/ot-dev.sock ./open-turkey-gui
   block (`--lock`), adding friction against impulsive deactivation. While a
   block is active and locked, the core also refuses removing anything from it
   (only adding), so it can't be emptied to get around the challenge.
+  A locked schedule is locked itself: `DeleteSchedule` refuses it, and
+  removing it takes a challenge (`NewScheduleChallenge`/`UnlockSchedule`,
+  API `/v1/schedules/{id}/unlock[/challenge]`). While a block has a locked
+  schedule, removals from it and deleting it are refused (`refuseIfScheduleLocked`).
 
 ## System installation
 

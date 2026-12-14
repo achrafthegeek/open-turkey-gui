@@ -51,6 +51,15 @@
     }
   }
   onMount(load);
+  // Reload after a change made elsewhere (e.g. a locked schedule removed
+  // through the typing challenge).
+  let seenRev = ui.scheduleRev;
+  $effect(() => {
+    if (ui.scheduleRev !== seenRev) {
+      seenRev = ui.scheduleRev;
+      load();
+    }
+  });
 
   async function add(e: SubmitEvent) {
     e.preventDefault();
@@ -61,11 +70,15 @@
       "Schedule added",
     );
     busy = false;
-    if (ok) load();
+    if (ok) ui.scheduleRev++;
   }
 
-  async function remove(id: number) {
-    if (await run(() => api.deleteSchedule(id), "Schedule removed")) load();
+  async function remove(s: Schedule) {
+    if (s.locked) {
+      ui.scheduleUnlock = s; // typing challenge
+      return;
+    }
+    if (await run(() => api.deleteSchedule(s.id), "Schedule removed")) ui.scheduleRev++;
   }
 
   function toggleDay(i: number) {
@@ -148,6 +161,12 @@
         {/if}
         <button class="btn btn-primary add" disabled={!valid || busy}>Add schedule</button>
       </div>
+      {#if lock}
+        <p class="faint lock-note">
+          A locked schedule starts its sessions locked, and removing the schedule itself takes the same typing
+          challenge. Until it's removed, nothing can be taken out of its block and the block can't be deleted.
+        </p>
+      {/if}
     {/if}
   </form>
 
@@ -173,7 +192,11 @@
             {#if live}<span class="badge badge-active"><span class="dot"></span>In window now</span>{/if}
             {#if s.locked}<span class="badge badge-locked">Locked · {s.lockChars}</span>{/if}
           </div>
-          <button class="btn btn-ghost icon-btn" title="Delete schedule" onclick={() => remove(s.id)}>✕</button>
+          {#if s.locked}
+            <button class="btn btn-ghost btn-sm" title="Removing a locked schedule takes the typing challenge" onclick={() => remove(s)}>Remove…</button>
+          {:else}
+            <button class="btn btn-ghost icon-btn" title="Delete schedule" onclick={() => remove(s)}>✕</button>
+          {/if}
         </div>
       {/each}
     </div>
@@ -181,6 +204,10 @@
 </div>
 
 <style>
+  .lock-note {
+    margin-top: 10px;
+    font-size: 12.5px;
+  }
   .page {
     padding: 28px;
     max-width: 1000px;
