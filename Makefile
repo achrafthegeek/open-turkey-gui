@@ -148,11 +148,32 @@ install-gui:
 # -------------------------------------------------------
 # uninstall: stops and disables the service, removes the
 #            binaries and the systemd unit
+#
+# Refused while any block is active or any schedule exists:
+# otherwise uninstalling would be a way around a (locked)
+# block. "open-turkey-bin uninstall-check" exits non-zero in
+# that case, and on success removes leftover blocking layers.
+# It runs twice: before touching anything, and again once the
+# daemon is stopped (nothing can start a block in between);
+# if that second check fails, the service is started again.
 # -------------------------------------------------------
 .PHONY: uninstall
 uninstall:
+	@echo ">> Checking that no block or schedule is in place..."
+	@if [ -x $(INSTALL_PATH)/$(BINARY_INSTALLED) ]; then \
+		$(INSTALL_PATH)/$(BINARY_INSTALLED) uninstall-check || { echo ">> Uninstall aborted: nothing was removed."; echo "   (If the error says unknown command, the installed binary predates this check: run sudo ./install.sh first.)"; exit 1; }; \
+	else \
+		echo "   ($(INSTALL_PATH)/$(BINARY_INSTALLED) not found, skipping the check)"; \
+	fi
+
 	@echo ">> Stopping the service..."
 	-systemctl stop open-turkey.service
+
+	@if [ -x $(INSTALL_PATH)/$(BINARY_INSTALLED) ] && ! $(INSTALL_PATH)/$(BINARY_INSTALLED) uninstall-check; then \
+		echo ">> Uninstall aborted: restarting the service, nothing was removed."; \
+		systemctl start open-turkey.service; \
+		exit 1; \
+	fi
 
 	@echo ">> Disabling the service..."
 	-systemctl disable open-turkey.service

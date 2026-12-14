@@ -83,4 +83,5 @@ app id), the icon and the autostart entry in `/etc/xdg/autostart/` (starts with 
 Full usage and examples are in `README.md`. Summary:
 `block create|add-site|add-app|remove-site|remove-app|list|info|remove`,
 `block schedule add|list|remove`, `start [--lock] [--lock-chars N] [--for 1h]`,
-`stop`, `unlock`, `status`.
+`stop`, `unlock`, `status`. Hidden: `uninstall-check` (used by `make uninstall`, which is refused
+while any block is active or any schedule exists; on success it clears the layers).

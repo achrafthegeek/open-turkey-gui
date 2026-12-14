@@ -227,7 +227,15 @@ Tests: `CGO_ENABLED=0 go build ./... && go test ./...`. The architecture is desc
 sudo make uninstall
 ```
 
-This removes the CLI, the daemon, the sudoers rule and the desktop app. The database in `/var/lib/open-turkey/` is kept.
+This removes the CLI, the daemon, the sudoers rule and the desktop app, and clears every blocking layer (hosts entries, firewall rules, browser policies). The database in `/var/lib/open-turkey/` is kept.
+
+Uninstalling is **refused while any block is active (locked or not) or any schedule exists**, so it can't be used to escape a block. It lists what is still in place and how to remove it:
+
+```bash
+open-turkey stop <block>               # or: open-turkey unlock <block> if it's locked
+open-turkey block schedule list
+open-turkey block schedule remove <id>
+```
 
 ## Credits
 
