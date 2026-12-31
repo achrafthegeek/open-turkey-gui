@@ -11,6 +11,7 @@ This fork adds:
 - **timed blocks** and **weekly schedules**;
 - a **YouTube filter** that hides the home feed, Shorts, suggestions, autoplay, comments and the other algorithmic feeds, in every browser and without an extension;
 - a stand-alone **YouTube blocker** with its own lock and schedules: lock it with no time limit and only typing the unlock challenge turns it off;
+- a **redirect**: blocked websites lead to links you pick, in order or at random, instead of an error page;
 - **locked blocks can't be emptied**: while a block is locked you can add to it, but not remove anything;
 - **locked schedules**: removing one takes the typing challenge, and its block can't be emptied or deleted in the meantime;
 - a local API that lets the daemon and the GUI talk to each other;
@@ -114,6 +115,7 @@ Closing the window keeps Open Turkey running in the tray. **The daemon does all 
   - Pasting and dropping text are disabled.
   - If you make a mistake, it shows where the first error is.
 - **YouTube** (left panel): a stand-alone **YouTube blocker** with its own switches for each part of YouTube, **Start…** (locked by default), **Unlock…** and its own schedules, plus a live status showing whether YouTube is being filtered right now. Every block page also has a YouTube card, so a regular block can hide parts of YouTube too. See [YouTube filter](#youtube-filter).
+- **Redirect** (left panel): the links blocked websites lead to, and a **Random link** switch. See [Redirect](#redirect).
 - **Schedules:** recurring windows such as weekdays 09:00–17:00 or Fri–Sat 22:00–06:00. During a window the block activates automatically, with an optional lock.
 - **Tray menu:**
   - shows active blocks with their time left;
@@ -173,6 +175,28 @@ Limits:
 - The filter runs inside the service: stopping the service turns it off. Site and app blocks stay in place.
 - If an active block lists `youtube.com` as a website, YouTube is blocked outright and the filter stays off.
 - YouTube changes its pages from time to time. Every page selector lives in [`internal/ytfilter/assets/`](internal/ytfilter/assets/), so a fix stays in one place.
+
+## Redirect
+
+By default a blocked website just doesn't load. Give Open Turkey a list of links, and opening a blocked website takes you to one of them instead: the next one in the list each time, or a random one if you switch **Random link** on. The list applies to every block. An empty list turns the redirect off.
+
+```bash
+open-turkey redirect add duolingo.com https://en.wikipedia.org/wiki/Special:Random
+open-turkey redirect random on                  # or: off (go down the list in order)
+open-turkey redirect list
+open-turkey redirect remove duolingo.com
+```
+
+**How it works.** While websites are blocked and there are links to go to, the daemon runs a small local server on `127.42.42.43` (ports 443 and 80), points the blocked names at it in `/etc/hosts` instead of at `0.0.0.0`, and exempts those exact names from the browser policies. For HTTPS it uses the same kind of temporary, in-memory certificate authority as the YouTube filter, limited to the blocked domains and removed when the block ends. Requests are never forwarded to the blocked site or logged.
+
+If the server can't run (for example because another program uses port 443 on every address) or the service stops, websites are blocked the plain way.
+
+Limits:
+
+- Each website is redirected with and without `www.`. Its **other subdomains are blocked without a redirect**: add them as websites of their own (`old.reddit.com`) to redirect them too.
+- Links on a website that is blocked at the moment are skipped.
+- **Firefox** reads its policies only when it starts: if it keeps showing its own "blocked" page, restart it.
+- **Snap and Flatpak** browsers show a certificate error instead. The website stays blocked.
 
 ## Concepts
 
@@ -339,6 +363,7 @@ open-turkey block schedule remove <id>  # locked schedules take the typing chall
 - **Achraf Khadraoui** ([@achrafthegeek](https://github.com/achrafthegeek)) built this fork: the desktop app and system tray, the app picker, timers and schedules, the daemon API, and the English translation.
 - Inspired by [Cold Turkey](https://getcoldturkey.com/), the blocker that started it all.
 - Built with [Go](https://go.dev/), [Cobra](https://github.com/spf13/cobra), [modernc.org/sqlite](https://gitlab.com/cznic/sqlite), [Wails](https://wails.io/) and [Svelte](https://svelte.dev/).
+- The unlock text uses [Atkinson Hyperlegible Mono](https://github.com/googlefonts/atkinson-hyperlegible-next-mono) (SIL Open Font License 1.1).
 
 Contributions are welcome. Open an issue or a pull request.
 

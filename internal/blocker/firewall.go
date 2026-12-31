@@ -162,6 +162,12 @@ func ApplyFirewall(domains []string) error {
 			if strings.Contains(ip, ":") {
 				continue
 			}
+			// Our own /etc/hosts entries can answer with a loopback address:
+			// the redirect server or the YouTube filter. Dropping those packets
+			// would cut the browser off from them.
+			if p := net.ParseIP(ip); p != nil && p.IsLoopback() {
+				continue
+			}
 
 			// -A appends the rule to the end of the chain
 			// -d specifies the destination IP

@@ -1033,6 +1033,27 @@ func (d *DB) migrate() error {
 			return fmt.Errorf("failed to write database version: %w", err)
 		}
 	}
+
+	if version < 4 {
+		// v4: where blocked websites redirect to (model.RedirectConfig).
+		// redirect_settings always holds exactly one row.
+		if _, err := d.conn.Exec(`
+			CREATE TABLE IF NOT EXISTS redirect_urls (
+			    id  INTEGER PRIMARY KEY AUTOINCREMENT,
+			    url TEXT UNIQUE NOT NULL
+			);
+			CREATE TABLE IF NOT EXISTS redirect_settings (
+			    id     INTEGER PRIMARY KEY CHECK (id = 1),
+			    random BOOLEAN NOT NULL DEFAULT 0
+			);
+			INSERT OR IGNORE INTO redirect_settings (id) VALUES (1);
+		`); err != nil {
+			return fmt.Errorf("failed to create the redirect tables: %w", err)
+		}
+		if _, err := d.conn.Exec("PRAGMA user_version = 4"); err != nil {
+			return fmt.Errorf("failed to write database version: %w", err)
+		}
+	}
 	return nil
 }
 

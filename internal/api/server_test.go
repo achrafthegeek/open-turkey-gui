@@ -217,3 +217,20 @@ func TestUnavailable(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestRedirectOverSocket(t *testing.T) {
+	c, _, _ := setup(t)
+	ctx := context.Background()
+	wantCode(t, c.AddRedirectURLs(ctx, []string{"ftp://x.org"}), model.ErrInvalid)
+	if err := errors.Join(
+		c.AddRedirectURLs(ctx, []string{"a.org", "b.org"}),
+		c.RemoveRedirectURLs(ctx, []string{"a.org"}),
+		c.SetRedirectRandom(ctx, true),
+	); err != nil {
+		t.Fatal(err)
+	}
+	st, err := c.Status(ctx)
+	if err != nil || st.Redirect == nil || !st.Redirect.Random || !slices.Equal(st.Redirect.URLs, []string{"https://b.org"}) {
+		t.Fatalf("redirect = %+v, %v", st.Redirect, err)
+	}
+}

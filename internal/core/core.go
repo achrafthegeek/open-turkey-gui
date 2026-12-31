@@ -76,6 +76,11 @@ func (s *Service) Status() (model.Status, error) {
 	if r, ok := s.enf.(filterReporter); ok {
 		out.Filter = r.FilterStatus()
 	}
+	redirect, err := s.redirectStatus()
+	if err != nil {
+		return model.Status{}, err
+	}
+	out.Redirect = &redirect
 	return out, nil
 }
 
@@ -450,7 +455,11 @@ func (s *Service) Enforce() ([]string, error) {
 		return events, s.enf.Clear()
 	}
 
-	return events, s.enf.Ensure(specOf(active))
+	spec, err := s.specOf(active)
+	if err != nil {
+		return events, err
+	}
+	return events, s.enf.Ensure(spec)
 }
 
 // Reapply rebuilds (or removes) every layer from the database.
@@ -474,18 +483,35 @@ func (s *Service) reapply() error {
 	if len(active) == 0 {
 		return s.enf.Clear()
 	}
-	return s.enf.Apply(specOf(active))
+	spec, err := s.specOf(active)
+	if err != nil {
+		return err
+	}
+	return s.enf.Apply(spec)
 }
 
-// specOf merges what every active block asks to block (sorted, no duplicates).
-func specOf(active []db.ActiveBlockDetail) Spec {
-	var domains, apps, yt []string
+// specOf merges what every active block asks to block (sorted, no duplicates)
+// and adds where blocked sites should lead.
+func (s *Service) specOf(active []db.ActiveBlockDetail) (Spec, error) {
+	urls, random, err := s.db.RedirectConfig()
+	if err != nil {
+		return Spec{}, err
+	}
+	domains := blockedDomains(active)
+	targets, _ := usableTargets(urls, domains)
+
+	var apps, yt []string
 	for _, b := range active {
-		domains = append(domains, b.Sites...)
 		apps = append(apps, b.Apps...)
 		yt = append(yt, b.YouTube...)
 	}
-	return Spec{Domains: uniqueSorted(domains), Apps: uniqueSorted(apps), YouTube: uniqueSorted(yt)}
+	return Spec{
+		Domains:        domains,
+		Apps:           uniqueSorted(apps),
+		YouTube:        uniqueSorted(yt),
+		RedirectTo:     targets,
+		RedirectRandom: random,
+	}, nil
 }
 
 func uniqueSorted(in []string) []string {

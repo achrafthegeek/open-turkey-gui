@@ -184,6 +184,27 @@ func (g *GUI) RemoveYouTube(name string, rules []string) error {
 	return g.after(g.c.RemoveYouTube(ctx, name, rules))
 }
 
+// AddRedirectURLs adds places to go to when a blocked website is opened.
+func (g *GUI) AddRedirectURLs(urls []string) error {
+	ctx, cancel := g.ctx()
+	defer cancel()
+	return g.after(g.c.AddRedirectURLs(ctx, urls))
+}
+
+// RemoveRedirectURLs removes URLs from the redirect list.
+func (g *GUI) RemoveRedirectURLs(urls []string) error {
+	ctx, cancel := g.ctx()
+	defer cancel()
+	return g.after(g.c.RemoveRedirectURLs(ctx, urls))
+}
+
+// SetRedirectRandom picks a random URL each time instead of going in order.
+func (g *GUI) SetRedirectRandom(random bool) error {
+	ctx, cancel := g.ctx()
+	defer cancel()
+	return g.after(g.c.SetRedirectRandom(ctx, random))
+}
+
 // Start activates a block.
 func (g *GUI) Start(name string, opts model.StartRequest) error {
 	ctx, cancel := g.ctx()

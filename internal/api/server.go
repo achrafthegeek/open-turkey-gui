@@ -155,6 +155,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/blocks/{name}/unlock/challenge", s.handleChallenge)
 	mux.HandleFunc("POST /v1/blocks/{name}/unlock", s.handleUnlock)
 
+	redirectURLs := func(fn func([]string) error) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			var req model.ListRequest
+			if !decode(w, r, &req) {
+				return
+			}
+			respondNoContent(w, fn(req.Items))
+		}
+	}
+	mux.HandleFunc("POST /v1/redirect/urls", redirectURLs(s.svc.AddRedirectURLs))
+	mux.HandleFunc("DELETE /v1/redirect/urls", redirectURLs(s.svc.RemoveRedirectURLs))
+	mux.HandleFunc("PUT /v1/redirect/random", func(w http.ResponseWriter, r *http.Request) {
+		var req model.RedirectRandomRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		respondNoContent(w, s.svc.SetRedirectRandom(req.Random))
+	})
+
 	mux.HandleFunc("GET /v1/schedules", func(w http.ResponseWriter, r *http.Request) {
 		list, err := s.svc.ListSchedules()
 		if list == nil {

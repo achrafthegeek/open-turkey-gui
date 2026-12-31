@@ -1,6 +1,6 @@
 // Package daemon implements Open Turkey's background service.
 //
-// The daemon runs as a systemd service (root) and has two responsibilities:
+// The daemon runs as a systemd service (root) and has four responsibilities:
 //
 //  1. Enforcement: every 5 seconds it processes timers and schedules and makes
 //     sure every blocking layer is in place — if someone edits /etc/hosts or
@@ -9,10 +9,13 @@
 //  2. API: serves the GUI over HTTP/JSON on a Unix socket (see internal/api).
 //  3. YouTube filter: hosts the filter (internal/ytfilter) while an active
 //     block has YouTube rules.
+//  4. Redirect: hosts the server (internal/redirect) that sends visits to
+//     blocked sites to the user's links.
 //
 // SIGTERM/SIGINT trigger a graceful shutdown. Site and app blocks stay in
 // place across a restart; the YouTube filter is switched off (it can't run
-// without the daemon) and comes back as soon as the daemon starts again.
+// without the daemon) and comes back as soon as the daemon starts again. So
+// does the redirect: meanwhile, sites are blocked plainly.
 package daemon
 
 import (
@@ -27,6 +30,7 @@ import (
 	"github.com/achrafthegeek/open-turkey-gui/internal/api"
 	"github.com/achrafthegeek/open-turkey-gui/internal/core"
 	"github.com/achrafthegeek/open-turkey-gui/internal/db"
+	"github.com/achrafthegeek/open-turkey-gui/internal/redirect"
 	"github.com/achrafthegeek/open-turkey-gui/internal/ytfilter"
 	"github.com/achrafthegeek/open-turkey-gui/pkg/client"
 )
@@ -61,6 +65,7 @@ func Run(opts Options) error {
 
 	var enf core.Enforcer
 	var filter *ytfilter.Controller
+	var redirector *redirect.Controller
 	if opts.DryRun {
 		log.Println("daemon: --dry-run mode: no blocking layer will be changed")
 		enf = &core.LogEnforcer{}
@@ -70,7 +75,11 @@ func Run(opts Options) error {
 			log.Printf("daemon: YouTube filter cleanup: %v", err)
 		}
 		filter = ytfilter.NewController(ytfilter.DefaultAddr)
-		enf = core.SystemEnforcer{Filter: filter}
+		if err := redirect.Cleanup(); err != nil {
+			log.Printf("daemon: redirect cleanup: %v", err)
+		}
+		redirector = redirect.NewController()
+		enf = core.SystemEnforcer{Filter: filter, Redirect: redirector}
 	}
 	svc := core.New(database, enf)
 
@@ -108,6 +117,12 @@ func Run(opts Options) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			srv.Shutdown(ctx)
 			cancel()
+			// Before the filter: reapplying would switch it back on.
+			if redirector != nil && redirector.Shutdown() {
+				if err := svc.Reapply(); err != nil {
+					log.Printf("daemon: restoring plain blocks: %v", err)
+				}
+			}
 			if filter != nil {
 				filter.Shutdown()
 			}

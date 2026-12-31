@@ -182,6 +182,21 @@ func (c *Client) RemoveYouTube(ctx context.Context, name string, rules []string)
 	return c.do(ctx, http.MethodDelete, blockPath(name, "/youtube"), model.ListRequest{Items: rules}, nil)
 }
 
+// AddRedirectURLs adds places to go to when a blocked website is opened.
+func (c *Client) AddRedirectURLs(ctx context.Context, urls []string) error {
+	return c.do(ctx, http.MethodPost, "/v1/redirect/urls", model.ListRequest{Items: urls}, nil)
+}
+
+// RemoveRedirectURLs removes URLs from the redirect list.
+func (c *Client) RemoveRedirectURLs(ctx context.Context, urls []string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/redirect/urls", model.ListRequest{Items: urls}, nil)
+}
+
+// SetRedirectRandom picks a random URL each time instead of going in order.
+func (c *Client) SetRedirectRandom(ctx context.Context, random bool) error {
+	return c.do(ctx, http.MethodPut, "/v1/redirect/random", model.RedirectRandomRequest{Random: random}, nil)
+}
+
 // Start activates a block.
 func (c *Client) Start(ctx context.Context, name string, opts model.StartRequest) error {
 	return c.do(ctx, http.MethodPost, blockPath(name, "/start"), opts, nil)

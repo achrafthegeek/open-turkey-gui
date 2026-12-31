@@ -129,33 +129,39 @@ const (
 //     "domain.com" filter already matches the root domain AND all subdomains
 //     AND all paths. See chromiumFilters.
 //     Ref.: https://www.chromium.org/administrators/url-blocklist-filter-format/
-func ApplyBrowserPolicies(domains []string) error {
+//
+// Names listed in redirected (see RedirectNames) are exempted, exactly as named
+// (their subdomains stay blocked): the browser would otherwise show its own
+// error page and never reach the local redirect server.
+func ApplyBrowserPolicies(domains, redirected []string) error {
 	// Step 1: Build the patterns/filters — one set per format.
 	ffPatterns := firefoxPatterns(domains)
 	crFilters := chromiumFilters(domains)
+	ffExceptions := firefoxExceptions(redirected)
+	crAllowed := chromiumAllowed(redirected)
 
 	// Step 2: Apply the Firefox policy.
 	// Firefox uses its own format with "WebsiteFilter" inside "policies".
 	// Since the file may already exist with other policies, we merge.
-	if err := applyFirefoxPolicy(ffPatterns); err != nil {
+	if err := applyFirefoxPolicy(ffPatterns, ffExceptions); err != nil {
 		return fmt.Errorf("failed to apply Firefox policy: %w", err)
 	}
 
 	// Step 3: Apply the Chromium policy.
 	// Chromium uses "URLBlocklist" and accepts one file per policy.
-	if err := applyChromiumPolicy(chromiumPolicyPath, crFilters); err != nil {
+	if err := applyChromiumPolicy(chromiumPolicyPath, crFilters, crAllowed); err != nil {
 		return fmt.Errorf("failed to apply Chromium policy: %w", err)
 	}
 
 	// Step 4: Apply the Google Chrome policy.
 	// Chrome uses the same format as Chromium, in a different directory.
-	if err := applyChromiumPolicy(chromePolicyPath, crFilters); err != nil {
+	if err := applyChromiumPolicy(chromePolicyPath, crFilters, crAllowed); err != nil {
 		return fmt.Errorf("failed to apply Google Chrome policy: %w", err)
 	}
 
 	// Step 5: Apply the Brave policy.
 	// Brave also uses the Chromium format, under /etc/brave/.
-	if err := applyChromiumPolicy(bravePolicyPath, crFilters); err != nil {
+	if err := applyChromiumPolicy(bravePolicyPath, crFilters, crAllowed); err != nil {
 		return fmt.Errorf("failed to apply Brave policy: %w", err)
 	}
 
@@ -208,13 +214,15 @@ func RemoveBrowserPolicies() error {
 //
 // This matters for detecting someone manually editing the policy files to get
 // around the block.
-func IsBrowserPoliciesApplied(domains []string) bool {
+func IsBrowserPoliciesApplied(domains, redirected []string) bool {
 	// Build the expected patterns/filters — one set per format, exactly as
 	// ApplyBrowserPolicies writes them. Checking Chromium against the Firefox
 	// format (or vice versa) would make the daemon think the policy always
 	// diverges and needlessly reapply it every 5s.
 	ffPatterns := firefoxPatterns(domains)
 	crFilters := chromiumFilters(domains)
+	ffExceptions := firefoxExceptions(redirected)
+	crAllowed := chromiumAllowed(redirected)
 
 	if len(ffPatterns) == 0 || len(crFilters) == 0 {
 		return false
@@ -225,7 +233,7 @@ func IsBrowserPoliciesApplied(domains []string) bool {
 	// Firefox is installed on the system.
 	firefoxDir := filepath.Dir(firefoxPolicyPath)
 	if dirExists(firefoxDir) {
-		if !checkFirefoxPolicy(ffPatterns) {
+		if !checkFirefoxPolicy(ffPatterns, ffExceptions) {
 			return false
 		}
 	}
@@ -234,7 +242,7 @@ func IsBrowserPoliciesApplied(domains []string) bool {
 	// Same reasoning — only check if the parent directory exists.
 	chromiumDir := filepath.Dir(chromiumPolicyPath)
 	if dirExists(chromiumDir) {
-		if !checkChromiumPolicy(chromiumPolicyPath, crFilters) {
+		if !checkChromiumPolicy(chromiumPolicyPath, crFilters, crAllowed) {
 			return false
 		}
 	}
@@ -242,7 +250,7 @@ func IsBrowserPoliciesApplied(domains []string) bool {
 	// Google Chrome check:
 	chromeDir := filepath.Dir(chromePolicyPath)
 	if dirExists(chromeDir) {
-		if !checkChromiumPolicy(chromePolicyPath, crFilters) {
+		if !checkChromiumPolicy(chromePolicyPath, crFilters, crAllowed) {
 			return false
 		}
 	}
@@ -250,7 +258,7 @@ func IsBrowserPoliciesApplied(domains []string) bool {
 	// Brave check:
 	braveDir := filepath.Dir(bravePolicyPath)
 	if dirExists(braveDir) {
-		if !checkChromiumPolicy(bravePolicyPath, crFilters) {
+		if !checkChromiumPolicy(bravePolicyPath, crFilters, crAllowed) {
 			return false
 		}
 	}
@@ -412,7 +420,7 @@ func NormalizeDomain(input string) string {
 // If the file already exists we read the existing JSON, preserve every other
 // policy and replace the "Block" array with our patterns. If it doesn't exist,
 // we create it from scratch.
-func applyFirefoxPolicy(patterns []string) error {
+func applyFirefoxPolicy(patterns, exceptions []string) error {
 	// Step 1: Create the policy directory if needed.
 	// os.MkdirAll creates every directory in the path, like "mkdir -p". If
 	// they already exist it does nothing (idempotent).
@@ -464,6 +472,11 @@ func applyFirefoxPolicy(patterns []string) error {
 
 	// Step 6: Reassemble the JSON structure and write the file.
 	websiteFilter["Block"] = finalBlocks
+	if len(exceptions) > 0 {
+		websiteFilter["Exceptions"] = exceptions
+	} else {
+		delete(websiteFilter, "Exceptions")
+	}
 	policies["WebsiteFilter"] = websiteFilter
 	root["policies"] = policies
 
@@ -534,7 +547,7 @@ func removeFirefoxPolicy() error {
 // equality: no missing patterns and no extra ones. Any divergence in either
 // direction (including extra/tampered entries) returns false so the daemon
 // reapplies.
-func checkFirefoxPolicy(wantPatterns []string) bool {
+func checkFirefoxPolicy(wantPatterns, wantExceptions []string) bool {
 	// Read and decode the policy file.
 	content, err := os.ReadFile(firefoxPolicyPath)
 	if err != nil {
@@ -559,7 +572,8 @@ func checkFirefoxPolicy(wantPatterns []string) bool {
 
 	existingBlocks := stringsFromInterface(websiteFilter["Block"])
 
-	return sameSet(existingBlocks, wantPatterns)
+	return sameSet(existingBlocks, wantPatterns) &&
+		sameSet(stringsFromInterface(websiteFilter["Exceptions"]), wantExceptions)
 }
 
 // =============================================================================
@@ -583,7 +597,7 @@ func checkFirefoxPolicy(wantPatterns []string) bool {
 //
 // The path parameter lets this function be reused for Chromium, Chrome and
 // Brave, which use different directories but the same format.
-func applyChromiumPolicy(path string, patterns []string) error {
+func applyChromiumPolicy(path string, patterns, allowed []string) error {
 	// Step 1: Create the policy directory if needed.
 	// If the parent directory doesn't exist, the browser is probably not
 	// installed. We create it anyway — if the user installs the browser later,
@@ -599,6 +613,9 @@ func applyChromiumPolicy(path string, patterns []string) error {
 	policy := map[string]interface{}{
 		"URLBlocklist": patterns,
 	}
+	if len(allowed) > 0 {
+		policy["URLAllowlist"] = allowed
+	}
 
 	return writeJSON(path, policy)
 }
@@ -610,7 +627,7 @@ func applyChromiumPolicy(path string, patterns []string) error {
 // ApplyBrowserPolicies. So the correct state is set equality: any divergence
 // (missing filter OR extra/tampered entry) returns false so the daemon
 // reapplies.
-func checkChromiumPolicy(path string, wantPatterns []string) bool {
+func checkChromiumPolicy(path string, wantPatterns, wantAllowed []string) bool {
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return false
@@ -623,7 +640,8 @@ func checkChromiumPolicy(path string, wantPatterns []string) bool {
 
 	existingBlocks := stringsFromInterface(policy["URLBlocklist"])
 
-	return sameSet(existingBlocks, wantPatterns)
+	return sameSet(existingBlocks, wantPatterns) &&
+		sameSet(stringsFromInterface(policy["URLAllowlist"]), wantAllowed)
 }
 
 // =============================================================================

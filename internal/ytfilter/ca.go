@@ -26,16 +26,9 @@
 package ytfilter
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
-	"fmt"
-	"math/big"
-	"time"
+
+	"github.com/achrafthegeek/open-turkey-gui/internal/localca"
 )
 
 // CALabel is the CA's common name. It is also how leftover trust anchors are
@@ -46,91 +39,22 @@ const CALabel = "Open Turkey YouTube Filter"
 // youtube-nocookie.com and the video/image CDNs are left alone.
 var Hosts = []string{"youtube.com", "www.youtube.com", "m.youtube.com"}
 
-// caValidity bounds how long a leaked CA certificate could matter (its key is
-// in memory only, so in practice it dies with the process).
-const caValidity = 7 * 24 * time.Hour
-
 // CA is the filter's certificate authority and the server certificate it signed.
 type CA struct {
-	Cert *x509.Certificate
-	DER  []byte
+	*localca.CA
 	Leaf tls.Certificate
-
-	key *ecdsa.PrivateKey // memory only
 }
 
 // NewCA generates a fresh CA constrained to youtube.com, and a server
 // certificate for Hosts signed by it.
 func NewCA() (*CA, error) {
-	now := time.Now()
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ca, err := localca.New(CALabel, []string{"youtube.com"})
 	if err != nil {
 		return nil, err
 	}
-	caTpl := &x509.Certificate{
-		SerialNumber:          randomSerial(),
-		Subject:               pkix.Name{CommonName: CALabel, Organization: []string{"Open Turkey"}},
-		NotBefore:             now.Add(-time.Hour),
-		NotAfter:              now.Add(caValidity),
-		IsCA:                  true,
-		BasicConstraintsValid: true,
-		MaxPathLenZero:        true, // cannot sign other CAs
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-		// Only youtube.com and its subdomains, enforced by every browser.
-		PermittedDNSDomainsCritical: true,
-		PermittedDNSDomains:         []string{"youtube.com"},
-	}
-	caDER, err := x509.CreateCertificate(rand.Reader, caTpl, caTpl, &caKey.PublicKey, caKey)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create the filter CA: %w", err)
-	}
-	caCert, err := x509.ParseCertificate(caDER)
+	leaf, err := ca.Issue(Hosts...)
 	if err != nil {
 		return nil, err
 	}
-
-	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return nil, err
-	}
-	leafTpl := &x509.Certificate{
-		SerialNumber: randomSerial(),
-		Subject:      pkix.Name{CommonName: "www.youtube.com"},
-		DNSNames:     Hosts,
-		NotBefore:    now.Add(-time.Hour),
-		NotAfter:     now.Add(caValidity - time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}
-	leafDER, err := x509.CreateCertificate(rand.Reader, leafTpl, caCert, &leafKey.PublicKey, caKey)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create the filter certificate: %w", err)
-	}
-	leafCert, err := x509.ParseCertificate(leafDER)
-	if err != nil {
-		return nil, err
-	}
-	return &CA{
-		Cert: caCert,
-		DER:  caDER,
-		Leaf: tls.Certificate{
-			Certificate: [][]byte{leafDER, caDER},
-			PrivateKey:  leafKey,
-			Leaf:        leafCert,
-		},
-		key: caKey,
-	}, nil
-}
-
-// PEM returns the CA certificate (public part only) in PEM form.
-func (c *CA) PEM() []byte {
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.DER})
-}
-
-func randomSerial() *big.Int {
-	n, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 126))
-	if err != nil {
-		return big.NewInt(time.Now().UnixNano())
-	}
-	return n
+	return &CA{CA: ca, Leaf: leaf}, nil
 }

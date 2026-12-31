@@ -1,6 +1,8 @@
 <script lang="ts">
   import { displayName } from "../lib/youtube";
   import { onMount } from "svelte";
+  // Bundled: a font made to tell similar characters apart (0 O o, 1 l I).
+  import "@fontsource/atkinson-hyperlegible-mono/latin-500.css";
   import Modal from "./Modal.svelte";
   import { api } from "../lib/api";
   import { ui, refresh, showError, toast } from "../lib/state.svelte";
@@ -43,12 +45,21 @@
 
   onMount(load);
 
+  const FONT = 20;
+  const FONT_CSS = `500 ${FONT}px "Atkinson Hyperlegible Mono"`;
+  // A canvas doesn't redraw when a font arrives, so wait for it before drawing
+  // (and draw with the fallback if it can't be loaded).
+  let fontReady = $state(false);
+  onMount(() => {
+    document.fonts.load(FONT_CSS).catch(() => {}).finally(() => (fontReady = true));
+  });
+
   const expiresIn = $derived(challenge ? new Date(challenge.expiresAt).getTime() - ui.now : 0);
 
   // Draw the challenge on a <canvas> so the text can't be selected or copied.
   // An underline marks the current position (without revealing whether the input is correct).
   $effect(() => {
-    if (!canvas || !challenge) return;
+    if (!canvas || !challenge || !fontReady) return;
     const text = challenge.text;
     const pos = input.length;
     const css = getComputedStyle(document.documentElement);
@@ -58,10 +69,10 @@
     const mono = css.getPropertyValue("--mono").trim();
 
     const dpr = window.devicePixelRatio || 1;
-    const font = 17;
-    const lh = 28;
+    const font = FONT;
+    const lh = 32;
     const ctx = canvas.getContext("2d")!;
-    ctx.font = `${font}px ${mono}`;
+    ctx.font = `${FONT_CSS}, ${mono}`;
     const cw = ctx.measureText("M").width + 1.5;
     // How many characters fit per line in the available width.
     const PER_LINE = Math.max(10, Math.min(text.length, Math.floor((boxWidth - 24 - 8) / cw)));
@@ -74,7 +85,7 @@
     canvas.style.width = `${w}px`;
     canvas.style.height = `${h}px`;
     ctx.scale(dpr, dpr);
-    ctx.font = `${font}px ${mono}`;
+    ctx.font = `${FONT_CSS}, ${mono}`;
     ctx.textBaseline = "middle";
 
     for (let i = 0; i < text.length; i++) {
@@ -164,7 +175,7 @@
     <textarea
       bind:this={textarea}
       bind:value={input}
-      class="input mono"
+      class="input typed"
       rows="4"
       placeholder="Start typing…"
       autocomplete="off"
@@ -204,9 +215,14 @@
   canvas {
     display: block;
   }
+  .typed,
+  .fail code {
+    font-family: "Atkinson Hyperlegible Mono", var(--mono);
+    font-weight: 500;
+  }
   textarea {
     width: 100%;
-    font-size: 15px;
+    font-size: 18px;
     letter-spacing: 0.02em;
   }
   .meta {
@@ -225,7 +241,7 @@
     font-size: 13px;
   }
   code {
-    font-family: var(--mono);
+    font-size: 16px;
     padding: 0 4px;
     border-radius: 4px;
     background: var(--bg-elev-2);

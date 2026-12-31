@@ -83,6 +83,18 @@ OPEN_TURKEY_SOCKET=$XDG_RUNTIME_DIR/ot-dev.sock ./open-turkey-gui
   `model.DisplayName`). It reuses start/lock/unlock/schedules, can't be removed
   and only takes YouTube rules; names starting with `:` are reserved. Lists of
   user blocks (CLI `block list`, dashboard) hide built-ins (`model.IsBuiltinBlock`).
+- **Redirect** (`internal/redirect/`): sends page visits to blocked sites to the
+  user's links (global list + random switch, DB migration v4, `model.RedirectStatus`
+  in the status). Daemon-only, like the YouTube filter: `Controller.Sync` runs a
+  server on `127.42.42.43:443`/`:80` and returns the names it answers for;
+  `blocker.ApplyHosts`/`ApplyBrowserPolicies` take those as `redirected` (hosts
+  entry → server IP, exact-name policy exemption). No names returned = plain block,
+  so every failure and the CLI fail closed; on shutdown the daemon reapplies plain
+  layers. Links covered by an active block are skipped (`core.usableTargets`), so
+  editing the list is allowed while locked.
+- **Local CAs** (`internal/localca/`): name-constrained in-memory CAs and browser trust,
+  shared by the YouTube filter and the redirect. All CAs go in one Chromium policy
+  file (`open-turkey-filter.json`): Chromium doesn't merge a policy set in two files.
 - **Daemon** (`internal/daemon/`): systemd service; every 5s calls
   `core.Enforce()` (expires timers, fires schedules, re-applies layers that
   were changed by hand) and serves the API.
@@ -114,6 +126,7 @@ Full usage and examples are in `README.md`. Summary:
 `block create|add-site|add-app|remove-site|remove-app|list|info|remove`,
 `block add-youtube|remove-youtube`, `block schedule add|list|remove`,
 `youtube status|add|remove|start|stop|unlock|schedule add|list|remove` (the built-in YouTube blocker),
+`redirect list|add|remove|random on|off`,
 `start [--lock] [--lock-chars N] [--for 1h]`,
 `stop`, `unlock`, `status`. Hidden: `filter-cleanup` (systemd `ExecStopPost`), `youtube-filter-dev`
 (filter server alone, for selector work), `uninstall-check` (used by `make uninstall`, which is refused

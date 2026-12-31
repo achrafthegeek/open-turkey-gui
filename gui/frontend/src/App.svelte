@@ -7,6 +7,7 @@
   import BlockDetail from "./components/BlockDetail.svelte";
   import Schedules from "./components/Schedules.svelte";
   import YouTube from "./components/YouTube.svelte";
+  import Redirect from "./components/Redirect.svelte";
   import { isBuiltin } from "./lib/youtube";
   import StartDialog from "./components/StartDialog.svelte";
   import UnlockDialog from "./components/UnlockDialog.svelte";
@@ -43,6 +44,10 @@
       <button class:on={ui.view === "youtube"} onclick={() => (ui.view = "youtube")}>
         <span class="ico">▶</span> YouTube
         {#if ui.status?.filter?.active}<span class="count live" title="Filtering YouTube now">on</span>{/if}
+      </button>
+      <button class:on={ui.view === "redirect"} onclick={() => (ui.view = "redirect")}>
+        <span class="ico">↪</span> Redirect
+        {#if ui.status?.redirect?.active}<span class="count live" title="Redirecting blocked websites now">on</span>{/if}
       </button>
       <button class:on={ui.view === "schedules"} onclick={() => (ui.view = "schedules")}>
         <span class="ico">◷</span> Schedules
@@ -82,6 +87,8 @@
       <Schedules />
     {:else if ui.view === "youtube"}
       <YouTube />
+    {:else if ui.view === "redirect"}
+      <Redirect />
     {:else if ui.block}
       {#key ui.block}<BlockDetail name={ui.block} />{/key}
     {:else}

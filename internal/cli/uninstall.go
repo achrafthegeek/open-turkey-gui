@@ -2,9 +2,11 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/achrafthegeek/open-turkey-gui/internal/core"
+	"github.com/achrafthegeek/open-turkey-gui/internal/redirect"
 	"github.com/achrafthegeek/open-turkey-gui/internal/ytfilter"
 	"github.com/spf13/cobra"
 )
@@ -21,7 +23,7 @@ var uninstallCheckCmd = &cobra.Command{
 		if err := svc.PrepareUninstall(); err != nil {
 			return err
 		}
-		if err := ytfilter.Cleanup(); err != nil {
+		if err := errors.Join(ytfilter.Cleanup(), redirect.Cleanup()); err != nil {
 			return err
 		}
 		fmt.Println("No active blocks or schedules: blocking layers removed.")

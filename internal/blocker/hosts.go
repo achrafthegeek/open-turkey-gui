@@ -80,7 +80,10 @@ const (
 // This is needed because "facebook.com" and "www.facebook.com" are treated as
 // DIFFERENT domains by the system. If we blocked only one, the user could get
 // in through the other.
-func ApplyHosts(domains []string) error {
+//
+// Names listed in redirected (see RedirectNames) point at the local redirect
+// server (RedirectIP) instead of 0.0.0.0.
+func ApplyHosts(domains, redirected []string) error {
 	hostsMu.Lock()
 	defer hostsMu.Unlock()
 
@@ -102,28 +105,8 @@ func ApplyHosts(domains []string) error {
 	var section strings.Builder
 	section.WriteString(beginMarker + "\n")
 
-	for _, domain := range domains {
-		// Normalize inputs like "https://example.com/" or "example.com/".
-		domain = NormalizeDomain(domain)
-		if domain == "" {
-			continue
-		}
-
-		// Always add the domain exactly as given.
-		section.WriteString(fmt.Sprintf("0.0.0.0 %s\n", domain))
-
-		// Now handle the with/without "www." variant:
-		// If the domain ALREADY starts with "www.", also add it without "www."
-		// If it does NOT start with "www.", add the "www." variant.
-		// This avoids doubling "www." (e.g. "www.www.facebook.com").
-		if strings.HasPrefix(domain, "www.") {
-			// The user passed "www.facebook.com", so we add "facebook.com".
-			withoutWWW := strings.TrimPrefix(domain, "www.")
-			section.WriteString(fmt.Sprintf("0.0.0.0 %s\n", withoutWWW))
-		} else {
-			// The user passed "facebook.com", so we add "www.facebook.com".
-			section.WriteString(fmt.Sprintf("0.0.0.0 www.%s\n", domain))
-		}
+	for _, line := range hostsLines(domains, redirected) {
+		section.WriteString(line + "\n")
 	}
 
 	section.WriteString(endMarker + "\n")
@@ -184,8 +167,9 @@ func RemoveHosts() error {
 //  2. EVERY expected domain is present in the section (both with and without "www.")
 //
 // If ANY domain is missing it returns false. This matters for detecting someone
-// manually editing /etc/hosts to get around the block.
-func IsHostsApplied(domains []string) bool {
+// manually editing /etc/hosts to get around the block, and for noticing that the
+// redirect was switched on or off (the names then need another address).
+func IsHostsApplied(domains, redirected []string) bool {
 	// Try to read the file. If that fails (e.g. no permission), we treat the
 	// block as NOT applied, since we have no way to confirm it.
 	content, err := os.ReadFile(hostsPath)
@@ -208,37 +192,63 @@ func IsHostsApplied(domains []string) bool {
 		return false
 	}
 
-	// Check 3: Is every expected domain present?
+	// Check 3: Is every expected line present? Whole lines are compared, so
+	// "facebook.com.br" never passes for "facebook.com".
+	present := make(map[string]bool)
+	for _, line := range strings.Split(section, "\n") {
+		present[strings.TrimSpace(line)] = true
+	}
+	for _, line := range hostsLines(domains, redirected) {
+		if !present[line] {
+			return false
+		}
+	}
+	return true
+}
+
+// hostsLines returns the section's entries: every domain with and without
+// "www.", because the system treats those as DIFFERENT names.
+func hostsLines(domains, redirected []string) []string {
+	toRedirect := make(map[string]bool, len(redirected))
+	for _, n := range redirected {
+		toRedirect[n] = true
+	}
+	var lines []string
+	for _, name := range hostNames(domains) {
+		ip := "0.0.0.0"
+		if toRedirect[name] {
+			ip = RedirectIP
+		}
+		lines = append(lines, ip+" "+name)
+	}
+	return lines
+}
+
+// hostNames lists the names written to /etc/hosts for domains: each one as
+// given plus its "www." counterpart, without duplicates.
+func hostNames(domains []string) []string {
+	var names []string
+	seen := make(map[string]bool)
+	add := func(n string) {
+		if !seen[n] {
+			seen[n] = true
+			names = append(names, n)
+		}
+	}
 	for _, domain := range domains {
+		// Normalize inputs like "https://example.com/" or "example.com/".
 		domain = NormalizeDomain(domain)
 		if domain == "" {
 			continue
 		}
-
-		// Check that the line "0.0.0.0 domain" exists in the section.
-		// We use the full line to avoid false positives
-		// (e.g. "facebook.com.br" matching "facebook.com").
-		mainEntry := fmt.Sprintf("0.0.0.0 %s", domain)
-		if !strings.Contains(section, mainEntry) {
-			return false
-		}
-
-		// Also check the alternate variant (with or without www.).
-		if strings.HasPrefix(domain, "www.") {
-			withoutWWW := strings.TrimPrefix(domain, "www.")
-			altEntry := fmt.Sprintf("0.0.0.0 %s", withoutWWW)
-			if !strings.Contains(section, altEntry) {
-				return false
-			}
+		add(domain)
+		if withoutWWW, ok := strings.CutPrefix(domain, "www."); ok {
+			add(withoutWWW)
 		} else {
-			wwwEntry := fmt.Sprintf("0.0.0.0 www.%s", domain)
-			if !strings.Contains(section, wwwEntry) {
-				return false
-			}
+			add("www." + domain)
 		}
 	}
-
-	return true
+	return names
 }
 
 // removeOpenTurkeySection removes the main Open Turkey section (markers

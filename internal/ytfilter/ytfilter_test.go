@@ -2,12 +2,8 @@ package ytfilter
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -34,20 +30,11 @@ func TestCAIsLimitedToYouTube(t *testing.T) {
 	}
 
 	// Even with the CA's key, a certificate for another domain is rejected.
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	tpl := &x509.Certificate{
-		SerialNumber: randomSerial(),
-		Subject:      pkix.Name{CommonName: "www.google.com"},
-		DNSNames:     []string{"www.google.com"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tpl, ca.Cert, &key.PublicKey, ca.key)
+	other, err := ca.Issue("www.google.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	evil, _ := x509.ParseCertificate(der)
+	evil := other.Leaf
 	if _, err := evil.Verify(x509.VerifyOptions{DNSName: "www.google.com", Roots: roots}); err == nil {
 		t.Fatal("a certificate for google.com must not verify under the filter CA")
 	}
@@ -159,15 +146,6 @@ func TestUpstreamServersSkipLoopback(t *testing.T) {
 		if ip := net.ParseIP(s); ip == nil || ip.IsLoopback() {
 			t.Fatalf("bad upstream %q (would answer from /etc/hosts)", s)
 		}
-	}
-}
-
-func TestParseAnchorList(t *testing.T) {
-	out := []byte("pkcs11:id=%01;type=cert\n    type: certificate\n    label: ISRG Root X1\n    trust: anchor\n\n" +
-		"pkcs11:id=%02;type=cert\n    type: certificate\n    label: Open Turkey YouTube Filter\n    trust: anchor\n")
-	got := parseAnchorList(out)
-	if len(got) != 1 || got[0] != "pkcs11:id=%02;type=cert" {
-		t.Fatalf("got %v", got)
 	}
 }
 

@@ -29,10 +29,21 @@ export interface FilterStatus {
   error?: string;
 }
 
+// Where blocked websites lead (pkg/model.RedirectStatus).
+export interface RedirectStatus {
+  urls: string[];
+  random: boolean;
+  active: boolean;
+  error?: string;
+  // Links left out for now because an active block covers them.
+  skipped: string[];
+}
+
 export interface Status {
   blocks: BlockSummary[];
   now: string;
   filter?: FilterStatus;
+  redirect?: RedirectStatus;
 }
 
 export interface StatusEvent {

@@ -16,6 +16,10 @@ type Spec struct {
 	Apps    []string
 	// YouTube holds the YouTube rules (model.YouTubeRules) to apply.
 	YouTube []string
+	// RedirectTo are the URLs blocked sites lead to (none = they just don't
+	// load), in order or picked at random.
+	RedirectTo     []string
+	RedirectRandom bool
 }
 
 // YouTubeFullyBlocked reports whether the domains block YouTube outright.
@@ -60,12 +64,48 @@ type filterReporter interface {
 	FilterStatus() *model.FilterStatus
 }
 
+// Redirector is the redirect server as seen by the enforcer (implemented by
+// redirect.Controller). Like the YouTube filter, it only exists in the daemon.
+type Redirector interface {
+	// Sync makes the server send visits to domains to targets, or stops it
+	// when either is empty. It returns the names the server now answers for;
+	// none if it is off or failed, and then sites are blocked plainly.
+	Sync(domains, targets []string, random bool) []string
+	// State describes the server's current state.
+	State() model.RedirectState
+}
+
+// redirectReporter is implemented by enforcers that can redirect. The state
+// is nil if this process doesn't run the redirect server.
+type redirectReporter interface {
+	RedirectState() *model.RedirectState
+}
+
 // SystemEnforcer is the real implementation, backed by the blocker package.
 //
-// Filter is set only in the daemon. Elsewhere (the CLI), YouTube rules are
-// saved but applied by the daemon on its next cycle.
+// Filter and Redirect are set only in the daemon. Elsewhere (the CLI), YouTube
+// rules are saved but applied by the daemon on its next cycle, and sites are
+// blocked plainly until the daemon adds the redirect, also on its next cycle.
 type SystemEnforcer struct {
-	Filter YouTubeFilter
+	Filter   YouTubeFilter
+	Redirect Redirector
+}
+
+// RedirectState implements redirectReporter.
+func (e SystemEnforcer) RedirectState() *model.RedirectState {
+	if e.Redirect == nil {
+		return nil
+	}
+	st := e.Redirect.State()
+	return &st
+}
+
+// syncRedirect returns the names to point at the redirect server.
+func (e SystemEnforcer) syncRedirect(spec Spec) []string {
+	if e.Redirect == nil {
+		return nil
+	}
+	return e.Redirect.Sync(spec.Domains, spec.RedirectTo, spec.RedirectRandom)
 }
 
 // FilterStatus implements filterReporter.
@@ -86,8 +126,10 @@ func (e SystemEnforcer) syncFilter(spec Spec) {
 // Apply implements Enforcer.
 func (e SystemEnforcer) Apply(spec Spec) error {
 	domains, apps := spec.Domains, spec.Apps
-	// Layer 1: /etc/hosts — redirects domains to 0.0.0.0.
-	if err := blocker.ApplyHosts(domains); err != nil {
+	// The redirect server comes first: names are only sent to it once it answers.
+	redirected := e.syncRedirect(spec)
+	// Layer 1: /etc/hosts — points domains at 0.0.0.0 (or the redirect server).
+	if err := blocker.ApplyHosts(domains, redirected); err != nil {
 		return fmt.Errorf("failed to apply /etc/hosts blocking: %w", err)
 	}
 	// Layer 2: iptables — blocks connections to the sites' IPs.
@@ -95,7 +137,7 @@ func (e SystemEnforcer) Apply(spec Spec) error {
 		return fmt.Errorf("failed to apply firewall blocking: %w", err)
 	}
 	// Layer 3: browser policies (Firefox/Chrome/Chromium/Brave).
-	if err := blocker.ApplyBrowserPolicies(domains); err != nil {
+	if err := blocker.ApplyBrowserPolicies(domains, redirected); err != nil {
 		return fmt.Errorf("failed to apply browser policies: %w", err)
 	}
 	// Layer 4: kill blocked processes.
@@ -112,10 +154,11 @@ func (e SystemEnforcer) Apply(spec Spec) error {
 func (e SystemEnforcer) Ensure(spec Spec) error {
 	domains, apps := spec.Domains, spec.Apps
 	var errs []error
+	redirected := e.syncRedirect(spec)
 
-	if !blocker.IsHostsApplied(domains) {
+	if !blocker.IsHostsApplied(domains, redirected) {
 		log.Println("daemon: /etc/hosts out of date, reapplying blocks")
-		if err := blocker.ApplyHosts(domains); err != nil {
+		if err := blocker.ApplyHosts(domains, redirected); err != nil {
 			errs = append(errs, fmt.Errorf("/etc/hosts: %w", err))
 		}
 	}
@@ -125,9 +168,9 @@ func (e SystemEnforcer) Ensure(spec Spec) error {
 			errs = append(errs, fmt.Errorf("firewall: %w", err))
 		}
 	}
-	if !blocker.IsBrowserPoliciesApplied(domains) {
+	if !blocker.IsBrowserPoliciesApplied(domains, redirected) {
 		log.Println("daemon: browser policies out of date, reapplying")
-		if err := blocker.ApplyBrowserPolicies(domains); err != nil {
+		if err := blocker.ApplyBrowserPolicies(domains, redirected); err != nil {
 			errs = append(errs, fmt.Errorf("browser policies: %w", err))
 		}
 	}
@@ -147,6 +190,7 @@ func (e SystemEnforcer) Ensure(spec Spec) error {
 // Clear implements Enforcer.
 func (e SystemEnforcer) Clear() error {
 	e.syncFilter(Spec{})
+	e.syncRedirect(Spec{})
 	if err := blocker.RemoveHosts(); err != nil {
 		return fmt.Errorf("failed to remove /etc/hosts blocking: %w", err)
 	}
@@ -178,18 +222,23 @@ func (l *LogEnforcer) FilterStatus() *model.FilterStatus {
 	return &st
 }
 
+// RedirectState implements redirectReporter (on whenever it would be).
+func (l *LogEnforcer) RedirectState() *model.RedirectState {
+	return &model.RedirectState{Active: len(l.spec.Domains) > 0 && len(l.spec.RedirectTo) > 0}
+}
+
 // Apply implements Enforcer.
 func (l *LogEnforcer) Apply(spec Spec) error {
-	log.Printf("dry-run: apply %d domains %v, %d apps %v, YouTube rules %v",
-		len(spec.Domains), spec.Domains, len(spec.Apps), spec.Apps, spec.YouTube)
-	l.last = fmt.Sprint(spec.Domains, spec.Apps, spec.YouTube)
+	log.Printf("dry-run: apply %d domains %v, %d apps %v, YouTube rules %v, redirect to %v (random: %v)",
+		len(spec.Domains), spec.Domains, len(spec.Apps), spec.Apps, spec.YouTube, spec.RedirectTo, spec.RedirectRandom)
+	l.last = fmt.Sprint(spec)
 	l.spec = spec
 	return nil
 }
 
 // Ensure implements Enforcer (logs only when the set changes).
 func (l *LogEnforcer) Ensure(spec Spec) error {
-	if s := fmt.Sprint(spec.Domains, spec.Apps, spec.YouTube); s != l.last {
+	if s := fmt.Sprint(spec); s != l.last {
 		return l.Apply(spec)
 	}
 	return nil

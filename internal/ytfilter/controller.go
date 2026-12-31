@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/achrafthegeek/open-turkey-gui/internal/blocker"
+	"github.com/achrafthegeek/open-turkey-gui/internal/localca"
 	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 )
 
@@ -101,9 +102,9 @@ func (c *Controller) Sync(rules []string, fullyBlocked bool) {
 	// Restore whatever was removed by hand (or never written).
 	if time.Since(c.lastTrust) > trustCheckEvery {
 		c.lastTrust = time.Now()
-		if !trustApplied(c.ca) {
+		if !localca.IsTrusted(c.ca.CA) {
 			log.Println("ytfilter: browser trust missing, reinstalling")
-			if err := installTrust(c.ca); err != nil {
+			if err := localca.Trust(c.ca.CA); err != nil {
 				log.Printf("ytfilter: trust: %v", err)
 			}
 		}
@@ -134,13 +135,13 @@ func (c *Controller) enableLocked(rules []string) error {
 		}
 	}()
 
-	if err := installTrust(ca); err != nil {
+	if err := localca.Trust(ca.CA); err != nil {
 		// Partial trust (e.g. one browser's policy) still filters the others.
 		log.Printf("ytfilter: trust: %v", err)
 	}
 	if err := blocker.ApplyFilterHosts(IP, Hosts); err != nil {
 		srv.Close()
-		removeTrust()
+		localca.Untrust(CALabel)
 		return err
 	}
 	c.srv, c.ca, c.draining = srv, ca, false
@@ -177,7 +178,7 @@ func (c *Controller) stopLocked() {
 	if c.srv != nil {
 		c.srv.Close()
 	}
-	if err := removeTrust(); err != nil {
+	if err := localca.Untrust(CALabel); err != nil {
 		log.Printf("ytfilter: removing trust: %v", err)
 	}
 	c.srv, c.ca, c.draining = nil, nil, false
@@ -228,5 +229,5 @@ func (c *Controller) Shutdown() {
 // browser policy files and the trust anchors. Safe to run at any time the
 // filter isn't serving (daemon start, systemd's ExecStopPost, uninstall).
 func Cleanup() error {
-	return errors.Join(blocker.RemoveFilterHosts(), removeTrust())
+	return errors.Join(blocker.RemoveFilterHosts(), localca.Untrust(CALabel))
 }

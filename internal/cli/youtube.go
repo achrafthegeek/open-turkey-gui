@@ -7,6 +7,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/achrafthegeek/open-turkey-gui/internal/core"
+	"github.com/achrafthegeek/open-turkey-gui/internal/redirect"
 	"github.com/achrafthegeek/open-turkey-gui/internal/ytfilter"
 	"github.com/achrafthegeek/open-turkey-gui/pkg/model"
 	"github.com/spf13/cobra"
@@ -82,15 +84,15 @@ var blockRemoveYouTubeCmd = &cobra.Command{
 }
 
 // filterCleanupCmd is run by systemd after the daemon stops (ExecStopPost):
-// it removes the YouTube filter's hosts section, browser policies and trust
-// anchor, which must never outlive the filter.
+// it removes the YouTube filter's hosts section, and the browser policies and
+// trust anchors of the filter and the redirect, which must never outlive them.
 var filterCleanupCmd = &cobra.Command{
 	Use:    "filter-cleanup",
-	Short:  "Remove every trace of the YouTube filter (used by systemd)",
+	Short:  "Remove every trace of the YouTube filter and the redirect (used by systemd)",
 	Hidden: true,
 	Args:   cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return ytfilter.Cleanup()
+		return errors.Join(ytfilter.Cleanup(), redirect.Cleanup())
 	},
 }
 

@@ -42,6 +42,38 @@ type Status struct {
 	// Filter is the YouTube filter's state. Only the daemon fills it in
 	// (the filter runs inside the daemon).
 	Filter *FilterStatus `json:"filter,omitempty"`
+	// Redirect is where blocked websites lead, and whether that is working.
+	Redirect *RedirectStatus `json:"redirect,omitempty"`
+}
+
+// RedirectConfig says where the browser goes when a blocked website is
+// opened. With no URLs, blocked websites just don't load.
+type RedirectConfig struct {
+	URLs []string `json:"urls"`
+	// Random picks a random URL each time instead of going down the list.
+	Random bool `json:"random"`
+}
+
+// RedirectState describes the redirect server running inside the daemon.
+type RedirectState struct {
+	// Active: blocked websites are being redirected right now.
+	Active bool `json:"active"`
+	// Error explains why the redirect could not be switched on.
+	Error string `json:"error,omitempty"`
+}
+
+// RedirectStatus is the redirect's settings and state. The state is only
+// known to the daemon (elsewhere it is empty).
+type RedirectStatus struct {
+	RedirectConfig
+	RedirectState
+	// Skipped are the URLs left out for now because an active block covers them.
+	Skipped []string `json:"skipped"`
+}
+
+// RedirectRandomRequest switches random order on or off.
+type RedirectRandomRequest struct {
+	Random bool `json:"random"`
 }
 
 // YouTube rules: the parts of YouTube a block can hide. While a block with
